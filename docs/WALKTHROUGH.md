@@ -21,7 +21,8 @@ and Acute runs six stages against your repository:
 1. **Retrieval** — from a pre-built local database of your code, find the snippets most
    *semantically similar* to your bug description (not keyword matching — meaning matching).
 2. **Context assembly** — validate those snippets and wrap them in one clean XML document.
-3. **Generation** — send bug + context to an LLM (Gemini 2.5 Flash) and receive a *strictly
+3. **Generation** — send bug + context to an LLM (Gemini 4 Hydrogen, with a free-tier
+   failover chain) and receive a *strictly
    structured JSON* patch describing exactly which function in which file must be rewritten.
 4. **Patching** — locate that function in the real file by its **byte position in the AST**,
    cut the old bytes, splice in the new bytes (behind four validation gates).
@@ -318,48 +319,44 @@ class MultiFilePatch(BaseModel):
 ```
 
 ```python
-def generate_patch(self, bug_report: str, xml_context: str,
-                   previous_patch=None, failure_output: str | None = None) -> MultiFilePatch | None:
+MODEL_CHAIN = ["gemini-4-hydrogen",     # strongest free-tier model
+               "gemini-3.8-flash",      # quota fallbacks, strongest -> weakest
+               "gemini-3.6-flash",
+               "gemini-3.5-flash-lite"] # 500 RPD: cannot realistically die
+
+def generate_patch(self, bug_report, xml_context, previous_patch=None, failure_output=None):
     # prompts.py supplies both message bodies:
     #   first attempt  -> first_attempt_prompt(bug, xml)
     #   retry          -> retry_prompt(bug, xml, previous_patch, failure_output)
-    #     (carries: the previous patch with its code, the verbatim test-failure tail,
-    #      and "do NOT return a functionally identical edit" instructions)
-    for api_attempt in range(1, MAX_API_ATTEMPTS + 1):   # MAX_API_ATTEMPTS = 3
-        try:
-            response = self.client.models.generate_content(
-                model="gemini-2.5-flash",
-                contents=user_prompt,
-                config=types.GenerateContentConfig(
-                    system_instruction=SYSTEM_PROMPT,
-                    response_mime_type="application/json",
-                    response_schema=MultiFilePatch,   # strict structured output
-                ),
-            )
-            patch_data = response.parsed
-            if not patch_data or not patch_data.edits:
-                logger.error("Gemini failed to return structured edits.")
-                return None
-            return patch_data
-        except Exception as e:
-            logger.error(f"Gemini API call failed (attempt {api_attempt}/{MAX_API_ATTEMPTS}): {e}")
-            if api_attempt == MAX_API_ATTEMPTS:
-                return None
-            time.sleep(2 ** api_attempt)   # backoff: 2s, then 4s
+    # while budget remains (TOTAL_CALL_BUDGET=6):
+    #   try current model with thinking_config(thinking_level=ACUTE_THINKING|medium):
+    #     success                      -> record model_used, return parsed patch
+    #     429 / RESOURCE_EXHAUSTED     -> advance model immediately (no sleep)
+    #     404 / 403                    -> advance (model gone / no access)
+    #     5xx / network                -> retry same model once (2s), then advance
+    #     400 mentioning "thinking"    -> retry same model with thinking disabled
+    #     other 4xx                    -> abort: hopping models would only burn quotas
 ```
 
 Key design points:
-- **`temperature=0.0`-style determinism is the goal for a code-fixer.**
 - **`response_schema=MultiFilePatch`** — Gemini *must* emit JSON matching the model. This
   is why the class fields are ordered `explanation` before `fixed_code`: we are nudging the
   model to reason *before* writing code (poor-man's chain-of-thought).
 - **Prompt templates live in `agent/core/prompts.py`** (moved out of coder.py in Phase 2):
   `SYSTEM_PROMPT`, `first_attempt_prompt`, `retry_prompt`. The retry prompt is what makes
   attempt 2 *informed* instead of a blind coin-flip.
-- **Transient-failure backoff (landed after a real 503 killed an E2E run):** the API call
-  retries up to 3 times with 2s/4s waits; structured-empty answers return `None` without
-  retrying (they are not transient).
-- Key-from-`.env`: `GEMINI_API_KEY` loaded via `python-dotenv`.
+- **Quota-aware failover (Phase A close-out):** free-tier quotas are tracked per model
+  (Hydrogen/3.8/3.6: ~5 RPM, 20 RPD; 3.5 Flash-Lite: 15 RPM, 500 RPD). A 429 means "this
+  model is out for the day" — retrying it is guaranteed waste, so the coder advances to the
+  next model instead. A 503 is temporary, so it backs off once on the same model first.
+  `TOTAL_CALL_BUDGET=6` caps a fully dead chain. The cursor is sticky: after falling back,
+  the next attempt in the same run starts from the working model, not the dead one.
+- **Thinking level:** `thinking_config=types.ThinkingConfig(thinking_level=...)`, default
+  `medium` via `ACUTE_THINKING` (minimal/low/medium/high). If a model rejects the field,
+  it is retried once without it.
+- **`ACUTE_MODEL`** pins a single model (no failover) — used by Phase B benchmarks so pass
+  rates stay comparable.
+- Key-from-`.env`: `GEMINI_API_KEY` loaded via `python-dotenv`; one key serves every model.
 - On final failure → `logger.error` + `None`; the CLI exits cleanly.
 - **Deferred (small):** fence-stripping fallback if `response.parsed` is ever empty.
 
@@ -515,7 +512,7 @@ agent/
 │   │                     verdict mapping, AttemptRecord/RunOutcome dataclasses
 │   └── coder.py          (EMPTY duplicate of tools/coder.py; keep ONE)
 ├── tools/                concrete "effectors" that touch the world
-│   ├── coder.py          Gemini client + schemas + prompts.py wiring + 3-attempt backoff
+│   ├── coder.py          Gemini client + schemas + prompts.py wiring + model chain/failover
 │   ├── patcher.py        byte-splice surgery BEHIND FOUR GATES + snapshot/restore + dry-run diff
 │   └── executor.py       TestRunner: command detection, subprocess + 60s timer,
 │                         TestResult verdict (ran/passed/timed_out/output-tail)
@@ -523,6 +520,7 @@ harness/
 ├── recorder.py           record_run: runs/<timestamp>.json per fix() run (git-ignored)
 └── runner.py             (EMPTY placeholder — Phase B benchmark driver)
 verify_phase1.py          6-case guarantee suite (imports ONLY the patcher; no LLM)
+verify_fallback.py        9-case failover suite (stubbed client: 429/503/400/budget/cursor)
 loop_test.py              (temp) 5-case repair-loop sandbox — see commit history for location
 test_patcher.py           legacy scratch round-trip (superseded by verify_phase1.py)
 ```
@@ -549,8 +547,8 @@ of truth.
 | **TestRunner executor (Phase 2)** | 4 sandbox cases: pass, fail (tail carries the real error text), no-test-signal → `ran=False`, 30s-hanging test killed at 2s (`timed_out`) |
 | **Repair loop (Phase 2)** | 5 sandbox cases (real patcher gates + real pytest): fail-then-fix (2 attempts), identical patch → `no-progress` untouched repo, 3 distinct failures → `attempts-exhausted` untouched repo, `--no-tests` → applied-untested, test-less repo → honest `no-tests` |
 | **Run recorder (Phase 2)** | `runs/<timestamp>.json` written by live runs, schema validated |
-| **API backoff (Phase 2 close-out)** | landed after a real Gemini 503 killed an E2E run; 3 attempts, 2s/4s |
-| **Real Gemini E2E ×2** | temp git repo: JWT two-dots bug (attempt 1) + median even-length bug (attempt 1); both `tests-passed`, runs recorded. The live *retry* branch is stub-proven only (5/5 loop suite) — Phase B exercises it statistically |
+| **Model failover (Phase A close-out)** | `verify_fallback.py` 9/9: 429 advances without sleep, 503 retries then advances, 400 aborts, thinking-config fallback, 6-call budget, sticky cursor, `ACUTE_MODEL` pin |
+| **Live Gemini E2E ×3** | temp git repos: JWT two-dots bug (attempt 1) + median even-length bug (attempt 1, 2.5 Flash) + median bug (attempt 1, `gemini-4-hydrogen`, artifact records `model_used`); all `tests-passed`. First Hydrogen run hit a real 503 and the same-model retry recovered it. The live *retry branch* is stub-proven only — Phase B exercises it statistically |
 
 ### Deferred (small)
 - XML-escape `filepath`/`name` in `memory.py` (`quoteattr`)
@@ -587,9 +585,12 @@ acute fix "your bug here" --dry-run   # same pipeline, prints diff, writes NOTHI
 acute fix "..." --attempts 5     # widen the retry budget (default 3, max 5)
 acute fix "..." --no-tests       # apply the first patch and stop (no test run)
 uv run python verify_phase1.py   # 6/6 guarantee suite (no LLM, seconds, temp folders)
+uv run python verify_fallback.py # 9/9 failover suite (stubbed client, no network)
 ```
 
-You need `GEMINI_API_KEY` in `.env` (already present, git-ignored).
+You need `GEMINI_API_KEY` in `.env` (already present, git-ignored). Optional env overrides:
+`ACUTE_MODEL` (pin one model, disables failover), `ACUTE_THINKING` (minimal|low|medium|high,
+default medium).
 
 For the legacy patcher-only check:
 ```powershell

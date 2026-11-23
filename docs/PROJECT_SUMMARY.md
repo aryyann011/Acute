@@ -5,9 +5,9 @@
 > what the project is, why each piece exists, what happened so far, and what comes next.
 > Language is deliberately simple. Decisions are explained with examples, not jargon.
 >
-> Last updated: 2026-11-08 (Phase 2 fully complete: repair loop + executor + recorder
-> + API backoff, all committed and pushed; live E2Es green)  ← I should bump this date
-> every time it changes, so I always know how fresh it is.
+> Last updated: 2026-11-21 (Phase A close-out: Gemini 4 Hydrogen primary + free-tier
+> failover chain, per-attempt model attribution, live E2E green — uncommitted).
+> Bump this date every time it changes, so I always know how fresh it is.
 
 ---
 
@@ -185,8 +185,7 @@ The four pieces, and why each exists:
 3. **`agent/core/prompts.py` + coder change** — the retry prompt carries three things the
    blind "try again" never did: the previous patch with its code, the verbatim failure
    tail, and explicit "do not return the same edit" instructions. Also landed here after
-   the move: a 3-attempt backoff (2s/4s) on transient Gemini API errors — added because a
-   real 503 ("high demand") killed a live E2E run mid-session.
+   the move: a transient-error backoff (now folded into the model failover below).
 4. **`harness/recorder.py`** — every `fix()` run writes `runs/<timestamp>.json`: bug,
    flags, end reason, per-attempt records. Phase B's benchmark will count pass rates from
    these files, not from memory.
@@ -194,7 +193,7 @@ The four pieces, and why each exists:
 **Verified:** 5-case loop sandbox (real patcher gates + real pytest): fail-then-fix,
 identical-patch stop with repo untouched, 3-distinct-failures exhaustion with repo
 untouched, `--no-tests`, test-less repo — plus 4-case executor sandbox, 6/6 Phase 1
-regression still green, and two live Gemini E2Es (JWT bug, median bug) both ending
+regression still green, and three live Gemini E2Es (JWT bug, median bug ×2) all ending
 `tests-passed` with recorded artifacts. One real bug caught during building: my first
 error-line extractor grabbed pytest's source *echo* line (contains "assert") before the
 actual exception, so the stuck-gate fired one attempt too early — fixed by prioritizing
@@ -204,27 +203,70 @@ exception lines over the assert echo.
 both live E2Es were one-shot fixes. Phase B's 30–50 bug suite will exercise it
 statistically; no contrived failure was staged to fake coverage.
 
-## 2.5 Current status at a glance
+## 2.5 Phase A close-out — the model upgrade and quota failover (complete, uncommitted)
+
+**What changed and why:** my key's free tier turned out to include much stronger models
+than 2.5 Flash — `gemini-4-hydrogen` is the strongest, and every free-tier strong model is
+capped at ~20 requests/day (same as 2.5 Flash, so the upgrade was free). The catch: the
+repair loop makes several calls per bug, so one model's daily cap dies fast. The answer is
+a **chain**, not a single model:
+
+```
+gemini-4-hydrogen → gemini-3.8-flash → gemini-3.6-flash → gemini-3.5-flash-lite
+     (20 RPD)            (20 RPD)          (20 RPD)            (500 RPD)
+```
+
+- **Quota-aware error policy.** The old code treated every exception the same and retried
+  the same model — useless for a 429, because a per-day quota will still be gone 2 seconds
+  later. Now: 429/404/403 advance to the next model immediately; 5xx/network retry the same
+  model once (2s) then advance; any other 4xx aborts (that's my bug — hopping models would
+  just burn every quota). A total budget of 6 calls caps a fully dead chain.
+- **Sticky cursor:** once a run falls back, later attempts start from the model that worked
+  instead of re-probing the dead one.
+- **Thinking level:** `thinking_config=ThinkingConfig(thinking_level=...)`, default
+  medium (`ACUTE_THINKING` overrides); dropped automatically if a model rejects it.
+- **`ACUTE_MODEL` pin:** force one model, no failover — needed so a benchmark compares
+  like with like.
+- **Attribution:** `coder.model_used` → `AttemptRecord.model_used` → the run JSON. Without
+  this, a scoreboard can't tell "fixed by Hydrogen" from "fixed by Flash-Lite after Hydrogen
+  ran out of quota."
+- **Found by the live E2E:** the executor didn't detect pytest in a repo whose tests sit at
+  the root (no `tests/` dir, no config). Detection now covers root `test_*.py` /
+  `*_test.py`, `tests/*_test.py`, and `conftest.py`.
+
+**Verified:** `verify_fallback.py` 9/9 with a stubbed client (no network): 429 advances with
+zero sleep, 503 retries then succeeds, exhausted retries advance, 400 aborts, thinking-drop,
+budget cap, sticky cursor, `model_used` correctness, `ACUTE_MODEL` pin. Live E2E: median bug
+fixed on attempt 1 by Hydrogen, artifact records it; the first call hit a real 503 and the
+same-model retry recovered. `verify_phase1.py` still 6/6.
+
+**Operational reality:** strong-model capacity is ~60 calls/day across the three capped
+models (~15–25 fix runs), and a medium-thinking Hydrogen call took 3.5–5 minutes. Phase B's
+30–50 bug benchmark therefore spans 2–3 days of runs, or runs pinned to Flash-Lite (500 RPD)
+with the model recorded in every artifact.
+
+## 2.6 Current status at a glance
 
 | Subsystem | Status | Notes |
 |---|---|---|
 | Index pipeline (scan → chunk → embed → store) | ✅ working | verified via logs + retrieval |
 | Retrieval by bug report | ✅ working | via `query_points` |
 | Context assembly (validate + XML) | ✅ working | live-tested |
-| Gemini patch generation | ✅ working | strict JSON schema + 3-attempt backoff |
+| Gemini patch generation | ✅ working | Hydrogen primary + 3-model free-tier failover chain |
 | Patch application | ✅ transactional + syntax-gated | sandbox-verified + 6/6 suite |
 | Indentation / syntax gates (D3) | ✅ working | invalid code cannot reach disk |
 | `--dry-run` (D4) | ✅ working | preview = same path as write |
 | Verification suite (D5) | ✅ `verify_phase1.py` 6/6 | + real Gemini E2E green |
 | Test suite execution (executor) | ✅ working | 4-case sandbox + live runs |
 | Repair loop (state machine) | ✅ working | 5-case sandbox; live E2Es one-shot so far |
-| Run artifacts (recorder) | ✅ working | `runs/*.json`, git-ignored |
+| Run artifacts (recorder) | ✅ working | `runs/*.json`, git-ignored, per-attempt `model_used` |
+| Model failover | ✅ working | `verify_fallback.py` 9/9 + live Hydrogen E2E |
 | Benchmark & metrics | ❌ Phase B (next) | this is where "world class" gets proven |
 | Agentic tool loop (model calls read/grep/edit tools) | ❌ Phase C | the big upgrade after the scoreboard |
 | Delta re-indexing (only changed files) | ❌ Phase D | currently nuke-and-rebuild |
 | Deployment story (Docker/K8s/FastAPI) | ❌ Phase 5 | |
 
-## 2.6 The code map — which file holds which logic, and who calls whom
+## 2.7 The code map — which file holds which logic, and who calls whom
 
 ### The whole cast (every file, one line each)
 
@@ -235,21 +277,21 @@ statistically; no contrived failure was staged to fake coverage.
 | `agent/main.py` | the CLI + front half of the flow. Commands: `index` and `fix` (`--dry-run` / `--attempts N` / `--no-tests`). Owns: embed bug → search → XML → first Gemini call → dry-run branch; the real run is delegated to `state.run_fix_loop`, exit code mapped from its verdict. |
 | `agent/core/state.py` | the repair loop: stop-gates (no-progress, stuck-echo), lazy snapshots, sequential apply, test verdict branching, `RunOutcome`/`AttemptRecord`. |
 | `agent/core/prompts.py` | both Gemini message bodies: first-attempt and informed-retry templates + system prompt. |
-| `agent/tools/executor.py` | `TestRunner`: command detection (pytest/npm), subprocess with 60s timer, honest 4-way verdict with output tail. |
+| `agent/tools/executor.py` | `TestRunner`: command detection (pytest/npm, incl. root-level test files), subprocess with 60s timer, honest 4-way verdict with output tail. |
 | `harness/recorder.py` | per-run JSON artifact writer (`runs/`, git-ignored), never raises. |
 | `agent/rag/scanner.py` | file discovery: asks git which files it tracks, filters to .py/.js/.ts |
 | `agent/rag/ingest.py` | chunking: tree-sitter AST → one clean dict per function/method/arrow-fn (+ imports header) |
 | `agent/rag/embedder.py` | vectorization: text → 384 floats (local bge-small); token sliding-window for giant functions; `embed_text` for bug reports |
 | `agent/rag/vector_store.py` | persistence + search: local Qdrant in `.agent_db/`, upsert points, `query_points` top-k |
 | `agent/core/memory.py` | the LLM's front-door bouncer: pydantic-validates each chunk, assembles them into the XML context document |
-| `agent/tools/coder.py` | the Gemini brain: schemas + prompts.py wiring + retry/backoff around the API call |
+| `agent/tools/coder.py` | the Gemini brain: schemas + prompts.py wiring + 4-model free-tier failover chain with a quota-aware error policy, thinking level, sticky cursor, `model_used` attribution |
 | `agent/tools/patcher.py` | the surgeon + the safety gates: indent-prefix detection, dedent, ast-parse gate, re-indent, byte splice, whole-file parse gate, `--dry-run` rendering, snapshot/restore |
 
 **The empty seats (by design, filled in later phases):**
 `agent/core/planner.py`, `harness/runner.py` (benchmark driver) — plus
 `agent/core/coder.py` + `agent/rag/retriever.py`, which are EMPTY duplicates and eventual cleanup targets.
 
-**Everything else:** `verify_phase1.py` (my 6-case safety suite — imports only the patcher, no LLM), `test_patcher.py` (old scratch round-trip, superseded by the suite), `pyproject.toml` (deps incl. pytest as a dev dep), `agent/__init__.py`.
+**Everything else:** `verify_phase1.py` (my 6-case safety suite — imports only the patcher, no LLM), `verify_fallback.py` (9-case model-failover suite — stubbed client, no network), `test_patcher.py` (old scratch round-trip, superseded by the suite), `pyproject.toml` (deps incl. pytest as a dev dep), `agent/__init__.py`.
 
 ### The two chains (this IS the system)
 
@@ -292,7 +334,7 @@ metrics table. Most student projects have no evaluation at all; this is the diff
 |---|---|---|
 | 1 ✅ | Close the loop | apply-loop, transactions, syntax/indent gates, dry-run, 6/6 verification — ALL DONE |
 | 2 ✅ | Repair loop | run the repo's tests; on failure revert + re-prompt Gemini with previous patch + verbatim error; `--attempts` cap; no-progress + stuck-echo stop-gates; per-run JSON artifacts — ALL DONE |
-| 3 → B | Benchmark (scoreboard) | seeded bug suite (30–50 test-anchored bugs), runner over `acute fix`, metrics from `runs/*.json`: pass rate, pass@attempts, cost per fix, published README table |
+| 3 → B | Benchmark (scoreboard) | seeded bug suite (30–50 test-anchored bugs), runner over `acute fix`, metrics from `runs/*.json`: pass rate, pass@attempts, cost per fix, per-model attribution, published README table |
 | 4 → C | Agentic tool loop | model calls read/grep/apply-edit/run-tests tools turn-by-turn, bounded turns + cost caps; measured against B's baseline |
 | 5 → D | Retrieval quality | delta-sync (hash files, only re-embed changes), smarter chunking of giant functions, metadata filters, token-budgeted context — driven by C's failure patterns |
 | 6 | Production story | Dockerfile, FastAPI endpoint serving `fix`, Qdrant as a server container, deploy on a local K8s (kind) — because there's a cloud-native story to tell if the agent core is solid |
@@ -358,10 +400,14 @@ acute fix "..." --dry-run            # preview diff, writes nothing
 acute fix "..." --attempts 5         # widen retry budget (default 3, max 5)
 acute fix "..." --no-tests           # apply first patch, skip test run
 uv run python verify_phase1.py       # 6/6 safety guarantee suite
+uv run python verify_fallback.py     # 9/9 model-failover suite (no network)
 ```
 
-- Requires `GEMINI_API_KEY` in `.env`.
-- Indexing takes ~1 min (model load dominates). Fixing is seconds + one Gemini call.
+- Requires `GEMINI_API_KEY` in `.env` (one key, every free-tier model).
+- Optional: `ACUTE_MODEL` (pin one model, no failover), `ACUTE_THINKING`
+  (minimal|low|medium|high, default medium).
+- Indexing takes ~1 min (model load dominates). Fixing is one Gemini call per attempt, but
+  with Hydrogen's thinking budget a call can take 3.5–5 min on the free tier.
 - `.bak` files: kept after successful patches for review; all-or-nothing restore happens
   automatically if any edit in a batch fails.
 

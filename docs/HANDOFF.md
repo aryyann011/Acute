@@ -4,10 +4,10 @@
 > It records: project identity, user protocol, environment, architecture, verified state,
 > roadmap position, deferred decisions, and repo state.
 >
-> **Last updated:** 2026-11-08 — Phase 2 COMPLETE (repair loop + executor + recorder +
-> API backoff; all committed & pushed on `phase1-safeguards`: `31e7148`, `c217b01`,
-> `2a15893`, `071b367`, `9895302`, `df8d520`, `520adb1`, `b045721`). Live E2Es ×2 green
-> (one-shot fixes; retry branch stub-proven). Docs refreshed. PR → main pending user.
+> **Last updated:** 2026-11-21 — model failover landed (UNCOMMITTED): Gemini 4 Hydrogen
+> primary + 3-model free-tier chain, quota-aware error policy, thinking level, per-attempt
+> `model_used` in artifacts, `verify_fallback.py` 9/9, live Hydrogen E2E green. Previous
+> milestone: Phase 2 complete on `phase1-safeguards` (8 commits, PR → main open).
 > Update this file at every milestone.
 
 ---
@@ -16,8 +16,10 @@
 
 **Acute** — a CLI agent that fixes bugs autonomously. User runs `acute index` once (builds a
 local vector index over a git-tracked codebase), then `acute fix "<bug description>"`
-which retrieves the most relevant code chunks, sends them + the bug to Gemini 2.5 Flash,
-receives a strict-JSON `MultiFilePatch`, and applies edits by AST-guided byte-splicing.
+which retrieves the most relevant code chunks, sends them + the bug to Gemini 4 Hydrogen
+(free-tier chain: Hydrogen → 3.8 Flash → 3.6 Flash → 3.5 Flash-Lite, auto-failover on
+quota/outage), receives a strict-JSON `MultiFilePatch`, and applies edits by AST-guided
+byte-splicing.
 It is the user's resume project; depth of understanding is its core deliverable.
 
 ## 2. THE USER — protocol for working with them (read this first)
@@ -46,7 +48,10 @@ It is the user's resume project; depth of understanding is its core deliverable.
   `C:\Users\aryan\Documents\Acute`, remote `github.com/aryyann011/Acute`.
 - Python 3.12 + `uv` package manager (`.venv` in repo). Run things as `uv run python ...`
   or `uv run acute ...`.
-- `.env` contains `GEMINI_API_KEY` (git-ignored).
+- `.env` contains `GEMINI_API_KEY` (git-ignored). One key, all free-tier models; quotas are
+  tracked per model by Google, not per key.
+- Optional env: `ACUTE_MODEL` (pin one model, disables failover — use for benchmarks),
+  `ACUTE_THINKING` (minimal|low|medium|high, default medium).
 - Tools: typer CLI, loguru logging (stderr at INFO + `logs/agent_run.log` DEBUG),
   tree-sitter (+ python & javascript grammars), fastembed (BAAI/bge-small-en-v1.5, 384-dim,
   local), qdrant-client 1.19 (local disk mode in `.agent_db/`), google-genai 2.33,
@@ -88,11 +93,16 @@ agent/core/state.py         run_fix_loop: per attempt stop-gates first (no-progr
                             applied-untested | no-progress | stuck-on-same-error |
                             attempts-exhausted | apply-rejected | patch-generation-failed |
                             snapshot-failed
-agent/tools/coder.py        CodePatch/MultiFilePatch schemas; Coder -> Gemini 2.5 Flash,
-                            prompts from core.prompts, MAX_API_ATTEMPTS=3 with 2s/4s backoff
-                            (added after a real 503 killed an E2E run); returns parsed model
-                            or None
-agent/tools/executor.py     TestRunner: detect_test_command (pytest signals -> [sys.executable,
+agent/tools/coder.py        CodePatch/MultiFilePatch schemas; Coder -> Gemini 4 Hydrogen with
+                            free-tier failover chain (3.8-flash, 3.6-flash, 3.5-flash-lite),
+                            prompts from core.prompts, thinking_config via ACUTE_THINKING
+                            (default medium, dropped on rejection), error policy: 429/404/403
+                            advance model, 5xx retry once (2s) then advance, other 4xx abort;
+                            TOTAL_CALL_BUDGET=6, sticky cursor, self.model_used recorded;
+                            returns parsed model or None
+agent/tools/executor.py     TestRunner: detect_test_command (pytest signals: pytest.ini /
+                            setup.cfg / conftest.py / [tool.pytest] / tests/test_*.py /
+                            tests/*_test.py / root test_*.py / root *_test.py -> [sys.executable,
                             -m, pytest, -q]; package.json test script -> npm via shutil.which;
                             else None) + run(timeout=60): subprocess cwd=repo, captured output,
                             TimeoutExpired -> timed_out verdict; TestResult{ran, passed,
@@ -106,9 +116,13 @@ agent/tools/patcher.py      CodePatcher: snapshot_file / patch_file / restore_fi
                             create_backup=False or dry_run)
 harness/recorder.py         record_run: runs/<timestamp>.json per fix() run (git-ignored):
                             bug, flags, reason, attempts_used, per-attempt records with
-                            truncated failure tails; never raises
+                            model_used (which model actually served the patch) and truncated
+                            failure tails; never raises
 verify_phase1.py            6-case guarantee suite (no LLM; surgical patch, indent gate,
                             broken/garbage rejection, transaction rollback, dry-run no-write).
+verify_fallback.py          9-case failover suite (stubbed client, no network): 429 advance,
+                            503 retry/advance, 400 abort, thinking-drop, 6-call budget,
+                            sticky cursor, model_used, ACUTE_MODEL pin.
 agent/core/planner.py       EMPTY placeholder (Phase C agentic planner)
 agent/rag/retriever.py      EMPTY placeholder (unused; decide fate in cleanup)
 agent/core/coder.py         EMPTY duplicate of tools/coder.py (decide fate in cleanup)
@@ -145,6 +159,19 @@ ALL of these were actually executed and verified — not assumed:
   recorded to runs/*.json with full attempt records. A third E2E attempt hit a real
   Gemini 503 ("high demand") → motivated the coder backoff fix now in place. The live
   *retry branch* remains stub-proven only (both live fixes were one-shot).
+- **Model failover verified (2026-11-21, all executed):**
+  - `verify_fallback.py` 9/9 with a stubbed client: 429 advances with zero sleep, 503
+    retries once then succeeds, exhausted 503 retries advance, 400 aborts without hopping,
+    thinking-config rejection retries without it, call budget caps at 6, sticky cursor
+    skips the dead model, `model_used` names the real server, `ACUTE_MODEL` pins one model.
+  - Live E2E in a fresh temp git repo: median even-length bug, `gemini-4-hydrogen`,
+    `tests-passed` on attempt 1, artifact shows `"model_used": "gemini-4-hydrogen"`.
+    The first call returned a real 503; the same-model retry recovered it ~3.5 min later.
+  - Executor gap found by that E2E and fixed: root-level `test_*.py` files (no `tests/`
+    dir, no pytest config) were not detected → reported `no-tests`. Detection now covers
+    root `test_*.py` / `*_test.py`, `tests/*_test.py`, and `conftest.py`. Re-run confirmed
+    `Running tests: ... -m pytest -q` → `tests-passed`.
+  - Regression: verify_phase1.py still 6/6.
 
 ## 6. Key data shapes
 
@@ -195,19 +222,30 @@ ALL of these were actually executed and verified — not assumed:
   no-progress on identical code tuples, stuck-echo on repeated first-error-line; lazy
   run-level snapshots; rollback-to-byte-identical on every negative outcome except
   leave-for-review verdicts); prompts.py (first + informed retry templates); coder.py
-  gained previous_patch/failure_output params + 3-attempt backoff (2s/4s) after a real
-  503 killed an E2E; harness/recorder.py writes runs/<timestamp>.json (git-ignored);
-  main.py slimmed: loop delegated, new flags --attempts (1–5, default 3) and --no-tests,
-  exit 0 iff tests-passed/applied-untested/no-tests.
+  gained previous_patch/failure_output params; harness/recorder.py writes
+  runs/<timestamp>.json (git-ignored); main.py slimmed: loop delegated, new flags
+  --attempts (1–5, default 3) and --no-tests, exit 0 iff tests-passed/applied-untested/
+  no-tests.
+- **Model failover: DONE (uncommitted, 2026-11-21).** Free-tier quota discovery: the key
+  serves Hydrogen/3.8/3.6 Flash at 20 RPD each, 3.5 Flash-Lite at 500 RPD; Pro/flagship
+  models are paid-only on this tier. coder.py now runs a 4-model chain with a
+  quota-aware error policy (429/404/403 advance, 5xx retry once then advance, other 4xx
+  abort), thinking level via ACUTE_THINKING, sticky cursor, TOTAL_CALL_BUDGET=6, and
+  model_used exported per call; AttemptRecord + recorder artifacts carry model_used so
+  Phase B can attribute each fix to the model that served it. verify_fallback.py 9/9.
+  Executor detection extended to root-level test files.
 - **Phase B (scoreboard): NOT STARTED — next.** Seed 30–50 test-anchored bugs into small
   Python repos; runner script drives `acute fix` per bug; aggregate `runs/*.json` into
   pass rate / pass@attempts / cost-per-fix; publish as a README table. This baseline
-  number is what every later phase (C, D) must beat.
+  number is what every later phase (C, D) must beat. Practical constraint: strong-model
+  capacity is ~60 calls/day across the three 20-RPD models (~15–25 fix runs), so a 30–50
+  bug benchmark spans 2–3 days or runs on Flash-Lite with the model recorded. Pin
+  `ACUTE_MODEL=gemini-4-hydrogen` for comparable numbers.
 - **Phase C (agentic tool loop): NOT STARTED.** Model-called tools: read_file, grep,
   apply_edit (gated), run_tests; bounded turns + context budgeting + cost caps; RAG
   demoted to starting map; the existing gates/rollback become tool-level wrappers.
-  Model-swap decision (stay Gemini flash vs stronger frontier model) deferred until
-  Phase C's cost-per-turn is visible.
+  Model-swap question is now settled for the free tier: Hydrogen is the strongest model
+  available on the key; Pro models are paid-only. Revisit only if billing is added.
 - **Phase D (retrieval quality): NOT STARTED.** delta-sync (SHA-256 manifest, deterministic
   uuid5 IDs, delete-by-filepath, payload indexes), AST-boundary sub-chunking (replace token
   sliding-window), query_embed usage, filepath/lang filters, token-budgeted context
@@ -229,20 +267,18 @@ ALL of these were actually executed and verified — not assumed:
 | 6 | .ts support | parsed with JS grammar today; either drop .ts or add tree-sitter-typescript | unpicked (must land before Phase C) |
 | 7 | core/coder.py vs tools/coder.py, retriever.py vs vector_store.py | delete empty duplicates, keep one source of truth | unpicked |
 | 8 | Untracked fixtures (test_patcher.py, dummy_target.py) | fold tests into real suite in Phase B | unpicked |
-| 9 | Temp e2e sandbox repo (opencode temp dir) | contains a copied .env — delete after PR | pending |
+| 9 | Temp e2e sandbox repos (opencode temp dir) | contain copied `.env` — delete after each E2E | DONE (deleted 2026-11-21) |
 
 ## 9. Repo / git state
 
 - Branch `phase1-safeguards` from synced main (e41e0b6, PRs #10/#11 already MERGED by user).
 - Pushed to origin/phase1-safeguards: 31e7148 (gates), c217b01 (dry-run), 2a15893
   (verify suite), 071b367 (docs), 9895302 (executor), df8d520 (repair loop), 520adb1
-  (recorder), b045721 (API backoff). 8 commits ahead of main; PR → main NOT yet opened
-  (part of Phase A close-out, awaiting user's go).
+  (recorder), b045721 (API backoff). 8 commits ahead of main; PR #13 open (user merges).
+- UNCOMMITTED on top (2026-11-21): model failover — `agent/tools/coder.py` rewrite,
+  `AttemptRecord.model_used`, recorder field, executor root-test detection,
+  `verify_fallback.py`, docs. User has not asked for a commit yet.
 - Untracked (intentional): `test_patcher.py`, `dummy_target.py`, `dummy_target.py.bak`.
-- Temp E2E sandbox at `C:\Users\aryan\AppData\Local\Temp\opencode\e2e_repo` holds a copied
-  `.env` — destroy it as part of close-out.
-- Docs (WALKTHROUGH / PROJECT_SUMMARY / HANDOFF) refreshed for Phase 2 in the pending
-  docs commit.
 
 ## 10. Known pitfalls / gotchas
 
@@ -253,6 +289,13 @@ ALL of these were actually executed and verified — not assumed:
   portalocker unlock quirk in one-liner runs; not a pipeline failure.
 - **Embedder loads models on first use per process** (~15–40s; HF cache in AppData temp).
   There's a benign symlink warning on Windows.
+- **Low-RAM machines:** FastEmbed + OpenBLAS can fail with "Memory allocation still failed"
+  when free RAM is tight (<1 GB). Workaround: set `OPENBLAS_NUM_THREADS=1`,
+  `OMP_NUM_THREADS=1`, `MKL_NUM_THREADS=1` before running. Not a code bug.
+- **Hydrogen latency:** with thinking level medium, a patch call took 3.5–5 min on the
+  free tier; plan timeouts/time budgets around this (a 3-attempt run can take 15 min).
+- **Free-tier data use:** inputs may be used by Google to improve products — fine for this
+  project, but don't point the agent at private code without that in mind.
 - **Coder import cost:** google-genai client init requires GEMINI_API_KEY; missing key
   logs an error but the client is still constructed (degraded — fails at call time).
 - **CodeChunker instance state:** `self.chunks` never cleared; constructing twice in one
@@ -261,8 +304,8 @@ ALL of these were actually executed and verified — not assumed:
 
 ## 11. How to continue (recommended openings, in order)
 
-1. Phase A close-out, in progress: docs commit + push, open PR `phase1-safeguards` →
-   `main` (user merges), delete the temp e2e sandbox (contains a copied .env).
+1. Commit + push the model-failover change on `phase1-safeguards` (user must say go),
+   update PR #13, then Phase B.
 2. Phase B (scoreboard) next: seed-bug suite design → user approves design → build
    runner + aggregation → first README table. Keep the user protocol in §2 strictly.
 3. Update §5/§6/§7/§9 of this file at every milestone; keep PROJECT_SUMMARY.md alongside.
