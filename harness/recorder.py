@@ -30,6 +30,7 @@ def record_run(outcome, bug_report: str, no_tests: bool, runs_dir: str = "runs")
                     "test_ran": record.test_ran,
                     "test_passed": record.test_passed,
                     "test_timed_out": record.test_timed_out,
+                    "model_used": record.model_used,
                     "first_error_line": record.first_error_line,
                     "failure_output": record.failure_output[-2000:],
                 }

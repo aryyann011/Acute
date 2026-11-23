@@ -16,6 +16,7 @@ class AttemptRecord:
     test_timed_out: bool
     failure_output: str
     first_error_line: str | None
+    model_used: str | None = None
 
 
 @dataclass
@@ -96,8 +97,10 @@ def run_fix_loop(
             logger.error(f"Same failure repeated: '{stuck_line}'. No new signal for another attempt.")
             return RunOutcome(False, "stuck-on-same-error", attempt - 1, records)
 
+        attempt_model: str | None = None
         if attempt == 1:
             patch = first_patch
+            attempt_model = getattr(coder, "model_used", None)
         else:
             logger.info(f"Attempt {attempt}/{max_attempts}: generating fix informed by the last failure.")
             patch = coder.generate_patch(
@@ -106,6 +109,7 @@ def run_fix_loop(
                 previous_patch=previous_patch,
                 failure_output=previous_failure_output,
             )
+            attempt_model = getattr(coder, "model_used", None)
             if patch is None:
                 logger.error("Gemini failed to produce a patch for this attempt.")
                 return RunOutcome(False, "patch-generation-failed", attempt - 1, records)
@@ -146,7 +150,7 @@ def run_fix_loop(
         record = AttemptRecord(
             attempt=attempt, applied=True,
             test_ran=False, test_passed=False, test_timed_out=False,
-            failure_output="", first_error_line=None,
+            failure_output="", first_error_line=None, model_used=attempt_model,
         )
         records.append(record)
 

@@ -36,12 +36,16 @@ class TestRunner:
         pyproject = self.repo_path / "pyproject.toml"
         pytest_ini = self.repo_path / "pytest.ini"
         setup_py = self.repo_path / "setup.cfg"
+        conftest = self.repo_path / "conftest.py"
 
-        python_signal = pytest_ini.exists() or setup_py.exists()
+        python_signal = pytest_ini.exists() or setup_py.exists() or conftest.exists()
         if pyproject.exists():
             python_signal = python_signal or "[tool.pytest" in pyproject.read_text(encoding="utf-8", errors="replace")
+        if not python_signal:
+            root_tests = list(self.repo_path.glob("test_*.py")) + list(self.repo_path.glob("*_test.py"))
+            python_signal = bool(root_tests)
         tests_dir = self.repo_path / "tests"
-        if tests_dir.exists() and any(tests_dir.glob("test_*.py")):
+        if tests_dir.exists() and (any(tests_dir.glob("test_*.py")) or any(tests_dir.glob("*_test.py"))):
             python_signal = True
 
         if python_signal:
