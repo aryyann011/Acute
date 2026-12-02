@@ -1,0 +1,23 @@
+{
+  "total": 4,
+  "tiers": {
+    "1": {
+      "cases": 4,
+      "scored_cases": 4,
+      "infra_errors": 0,
+      "fix_rate": 1.0,
+      "pass_at_1": 1.0,
+      "retry_cases": 0,
+      "retry_recovery_rate": null,
+      "timeouts": 0,
+      "false_successes": 0,
+      "test_tampering": 0,
+      "rollback_violations": 0,
+      "median_wall_clock_seconds": 45.5,
+      "api_calls_total": 5,
+      "reasons": {
+        "tests-passed": 4
+      }
+    }
+  }
+}

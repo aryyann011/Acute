@@ -1,0 +1,15 @@
+diff --git a/textutils.py b/textutils.py
+index 2fa8cd1..06bdf6e 100644
+--- a/textutils.py
++++ b/textutils.py
+@@ -5,9 +5,7 @@ def should_retry(status):
+     return status in RETRYABLE
+ 
+ 
+-def parse_tags(text, tags=None):
+-    if tags is None:
+-        tags = []
++def parse_tags(text, tags=[]):
+     for part in text.split(","):
+         part = part.strip()
+         if part:

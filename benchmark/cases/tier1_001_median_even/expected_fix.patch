@@ -1,0 +1,13 @@
+diff --git a/calc.py b/calc.py
+index 44ee57a..8df8627 100644
+--- a/calc.py
++++ b/calc.py
+@@ -3,6 +3,8 @@ def median(values):
+         raise ValueError("median() arg is an empty sequence")
+     ordered = sorted(values)
+     middle = len(ordered) // 2
++    if len(ordered) % 2 == 0:
++        return (ordered[middle - 1] + ordered[middle]) / 2
+     return ordered[middle]
+ 
+ 

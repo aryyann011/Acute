@@ -1,0 +1,8 @@
+{
+  "tier": 1,
+  "category": "algorithm",
+  "difficulty": "easy",
+  "target_file": "calc.py",
+  "target_function": "median",
+  "notes": "even-length median returns upper middle instead of averaging"
+}

@@ -1,0 +1,13 @@
+diff --git a/textutils.py b/textutils.py
+index 2fa8cd1..e7a6afc 100644
+--- a/textutils.py
++++ b/textutils.py
+@@ -2,7 +2,7 @@ RETRYABLE = {429, 500, 503}
+ 
+ 
+ def should_retry(status):
+-    return status in RETRYABLE
++    return status == 429 or status == 500 and status != 503
+ 
+ 
+ def parse_tags(text, tags=None):
