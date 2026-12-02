@@ -56,7 +56,15 @@ class Coder:
         self._chain_index = 0
         self._thinking_disabled: set[str] = set()
         self.thinking_level = os.getenv("ACUTE_THINKING", "medium").strip().lower()
+        self.api_timeout_ms = self._api_timeout()
         self.model_used: str | None = None
+
+    @staticmethod
+    def _api_timeout() -> int:
+        try:
+            return max(0, int(os.getenv("ACUTE_API_TIMEOUT_MS", "600000")))
+        except ValueError:
+            return 600000
 
     @staticmethod
     def _build_chain() -> list[str]:
@@ -87,6 +95,8 @@ class Coder:
         code = cls._status_code(error)
         message = str(error)
 
+        if "timeout" in message.lower() or "timed out" in message.lower():
+            return "advance"
         if code == 400 and "thinking" in message.lower():
             return "thinking"
         if code in _ADVANCE_CODES or "RESOURCE_EXHAUSTED" in message:
@@ -108,6 +118,8 @@ class Coder:
         level = _THINKING_LEVELS.get(self.thinking_level)
         if level is not None and model not in self._thinking_disabled:
             config["thinking_config"] = types.ThinkingConfig(thinking_level=level)
+        if self.api_timeout_ms:
+            config["http_options"] = types.HttpOptions(timeout=self.api_timeout_ms)
         return types.GenerateContentConfig(**config)
 
     def generate_patch(

@@ -11,6 +11,7 @@ Proves the coder's free-tier failover policy WITHOUT calling Gemini:
   7. the sticky cursor does not re-probe a dead model on the next attempt
   8. model_used reports the model that actually served the patch
   9. ACUTE_MODEL pins a single model (no failover)
+ 10. a call timeout advances instead of retrying (a 10-minute hang must not repeat)
 """
 import os
 from contextlib import contextmanager
@@ -30,6 +31,10 @@ class FakeApiError(Exception):
     def __init__(self, code: int, message: str = "boom"):
         super().__init__(f"{code} {message}")
         self.code = code
+
+
+class FakeTimeout(Exception):
+    pass
 
 
 class StubResponse:
@@ -153,6 +158,16 @@ def case_acutemodel_pin():
     PASSED.append("9. ACUTE_MODEL pins one model")
 
 
+def case_timeout_advances():
+    coder = make({"m1": [FakeTimeout("ReadTimeout: request timed out")], "m2": [PATCH]}, ["m1", "m2"])
+    with captured_sleeps() as slept:
+        result = coder.generate_patch("bug", "<ctx/>")
+    assert result is PATCH
+    assert coder.client.models.calls == ["m1", "m2"], coder.client.models.calls
+    assert slept == [], "a timeout must not sleep/retry the same model"
+    PASSED.append("10. timeout advances the chain")
+
+
 def main():
     case_429_advances_without_sleep()
     case_503_retries_then_succeeds()
@@ -163,12 +178,13 @@ def main():
     case_sticky_cursor()
     case_model_used_reports_server()
     case_acutemodel_pin()
+    case_timeout_advances()
 
     print("\n" + "=" * 60)
     for item in PASSED:
         print(f"  PASS  {item}")
     print("=" * 60)
-    print(f"  {len(PASSED)}/9 failover guarantees verified.\n")
+    print(f"  {len(PASSED)}/10 failover guarantees verified.\n")
 
 
 if __name__ == "__main__":
