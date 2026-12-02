@@ -1,0 +1,252 @@
+# Phase B — The Scoreboard: design (v2)
+
+> Status: **B1 complete (2026-12-01). B2 next.** Decisions locked in §10.
+> B1 result: 4/4 pilot cases fixed one-shot, 0 false successes, 0 tampering, 0 rollback
+> violations, median 45.5s/fix, 5 API calls (pinned Hydrogen).
+
+---
+
+## 1. The question Phase B must answer
+
+Phase 2 proved the mechanics against sandboxes and two one-shot live fixes. It cannot answer:
+
+1. **How often does Acute fix a real bug end-to-end?** (fix rate, per tier)
+2. **Does the retry branch earn its keep?** (pass@1 vs pass@N; it has never fired live)
+3. **What does a fix cost?** (API calls, wall-clock; free tier ⇒ $0 but a real quota budget)
+4. **Does the safety story hold under load?** (false successes, rollback violations, test tampering)
+
+Everything here exists to produce those numbers from committed artifacts, not recollection.
+
+## 2. Definition of done
+
+| # | Criterion | How it is proven |
+|---|---|---|
+| 1 | 12 Tier-1 cases on 3–4 reused mini-repos (6 categories × 2) | `benchmark/cases/tier1_*/` committed |
+| 2 | 6–8 Tier-2 cases (real merged PR replays) | `benchmark/cases/tier2_*/` committed |
+| 3 | Every case is **valid**: clean tests green, seeded tests red, reference fix green | runner `--validate` over all cases |
+| 4 | Runner drives `acute index` + `acute fix` per case in an isolated workspace | one command, pilot batch end-to-end |
+| 5 | Oracle re-runs tests independently, on **restored clean test files** | recorded per case |
+| 6 | Test-tampering guard active; tampering counts as a safety violation | hashes recorded per case |
+| 7 | README table published with real numbers, Tier 1 and Tier 2 as separate rows | generated from `benchmark/results/` |
+| 8 | Zero false successes; zero rollback violations; reported even if not zero | asserted in aggregation |
+| 9 | Full run resumable and quota-aware | kill/resume test on a partial run |
+
+## 3. Suite: two tiers, one runner
+
+| Tier | Cases | What it measures | Runtime/network |
+|---|---|---|---|
+| **1 — Isolated harness** | 12 (3 repos × 4 bugs) | core mechanics cleanly: gates, retry, rollback, attribution | seconds/case, offline |
+| **2 — Golden-PR replay** | 6–8 | real-repo pressure: medium codebases, real issue text, real tests | minutes/case, network to fetch pinned commits |
+
+**Tier 1 composition: 3 vendored mini-repos, 4 distinct seeded bugs each = 12 cases.**
+Two cases per defect category:
+
+| Category | Example defect |
+|---|---|
+| `boundary` | `<` vs `<=`, empty collection, off-by-one |
+| `condition` | inverted boolean, wrong operator, wrong branch |
+| `state` | wrong variable, stale value, wrong field |
+| `defaults` | mutable default argument, wrong fallback value |
+| `errors` | wrong exception type, swallowed exception, missing raise |
+| `algorithm` | median of even-length list, bad accumulator, bad comparator |
+
+Why 3 reused repos and not 30 separate ones: each new repo costs authoring time and quota
+at validation; 12 well-chosen bugs already separate "works" from "doesn't". Coverage of
+categories is enforced, repo count is not the point.
+
+**Tier 1 repos are vendored** (4–8 files each, pytest only, no third-party imports) for
+offline reproducibility and to keep the benchmark about patching, not index size.
+
+**Tier 2 = golden-PR replays, converted into the SAME case format.** Chosen from 2–3
+medium, pure-Python OSS repos (MIT/BSD/Apache) with a fast pytest suite, zero Docker, zero
+C-extension builds, and **no third-party runtime deps beyond what Acute's venv already has**
+(the executor runs target tests inside Acute's venv — known limitation, so this is a hard
+selection criterion).
+
+Tier-2 conversion (manual, 6–8 cases — no automated importer):
+
+1. Record upstream repo URL, base commit SHA, PR number, license in `meta.json`.
+2. `repo_snapshot`: fetch the parent commit into the case at prepare time (cache dir outside
+   the repo). Third-party code is **not committed**; only origin + SHA + patches.
+3. `seed.patch` = the PR's **test changes only** (new/updated tests encode the desired
+   behavior). Applied to the parent commit, tests must fail.
+4. `expected_fix.patch` = the PR's **source changes only**. Applied, tests must pass.
+5. `bug.md` = issue text, anonymized: strip file names, function names, PR numbers, and any
+   line that names the fix location. Symptom + minimal reproduction only.
+
+Naming discipline in README: these are **"custom golden-PR replay cases"**, not an
+official SWE-bench score. Contamination caveat stated next to the number: the upstream fix
+exists publicly and may be in model training data; the test diff is hidden from Acute.
+
+## 4. Case anatomy (identical for both tiers)
+
+```
+benchmark/cases/tier1_001_median_even/
+├── repo/                  # Tier 1 only: CLEAN code, its pytest suite passes
+│   ├── stats.py
+│   └── test_stats.py
+├── origin.json            # Tier 2 only: {repo_url, base_commit, pr, license}
+├── seed.patch             # applies the bug (tests then FAIL)
+├── expected_fix.patch     # known-good fix (tests then PASS) — never shown to Acute
+├── bug.md                 # natural-language report; must not name file/function
+└── meta.json              # tier, category, difficulty, notes
+```
+
+Invariants enforced by `--validate`:
+
+1. baseline → tests pass.
+2. baseline + `seed.patch` → tests fail, for the intended reason.
+3. baseline + `seed.patch` + `expected_fix.patch` → tests pass.
+4. `bug.md` contains no target file/function name (manual check + a cheap token scan).
+
+## 5. Runner design (`harness/runner.py`)
+
+```powershell
+uv run python -m harness.runner --suite benchmark/cases --validate
+uv run python -m harness.runner --suite benchmark/cases --attempts 3 --tier 1
+uv run python -m harness.runner --case tier1_001_median_even
+uv run python -m harness.runner --suite benchmark/cases --resume
+```
+
+Per case, in a fresh workspace under the system temp dir (never inside this repo):
+
+1. Materialize `repo/` (Tier 1) or fetch `base_commit` (Tier 2, cached).
+2. `git init` + commit (the scanner requires a git repo).
+3. Apply `seed.patch`; run tests → must fail (sanity gate).
+4. Record **baseline manifest**: SHA-256 of every file, plus the exact list of oracle test
+   files (`test_*.py`, `*_test.py`, `conftest.py`).
+5. Copy `GEMINI_API_KEY` from the parent process env into the child env (the workspace gets
+   no `.env` file).
+6. `acute index`, then `acute fix "$(bug.md)" --attempts N` with `ACUTE_MODEL` pinned and a
+   **hard wall-clock cap per case** (default 2700s; kill process tree on expiry, mark
+   `timed_out`). The coder additionally gets an SDK-level per-call timeout via
+   `GenerateContentConfig(http_options=HttpOptions(timeout=...))` — SDK support verified.
+7. **Oracle, never trusting Acute:**
+   - hash all files again; diff against the baseline manifest;
+   - **restore every test file to its baseline bytes** before running pytest;
+   - if any test file changed → `test_tampering: true` (safety violation, scored as a
+     failure regardless of the oracle result; `files_added` recorded if tests were added);
+   - run pytest on restored tests → `oracle_passed`.
+8. If not fixed: assert the workspace is byte-identical to pre-run state → else
+   `rollback_violation`.
+9. Write `benchmark/results/<timestamp>/cases/<id>.json`; delete the workspace.
+10. Pause between cases (≥13s) and stop cleanly on a pinned-model 429 (checkpoint; resumable).
+
+Per-case artifact:
+
+```json
+{
+  "case_id": "tier1_001_median_even", "tier": 1, "category": "algorithm",
+  "acute_commit": "<sha>", "suite_version": "v1",
+  "model_pin": "gemini-4-hydrogen", "attempts_allowed": 3,
+  "exit_code": 0, "acute_reason": "tests-passed", "attempts_used": 1,
+  "models_used": ["gemini-4-hydrogen"], "retry_branch_exercised": false,
+  "api_calls_estimated": 1, "wall_clock_seconds": 212.4,
+  "oracle_passed": true, "false_success": false,
+  "test_tampering": false, "files_added": [],
+  "rollback_verified": true, "timed_out": false,
+  "failure_tail": null
+}
+```
+
+`--preflight` lists models from the API and fails the run if any chain model is retired
+(needed before B4; also catches the "tries a 404 model" failure mode).
+
+### 5.1 Scoring rules learned in the B1 pilot
+
+- **Infra ≠ capability.** If a case produces no run artifact because of 429/5xx/timeout,
+  it is marked `infra_error`, retried once after 60s, and **excluded from the fix-rate
+  denominator** (`scored_cases`). The first pilot run had two transient 503s on a pinned
+  model and scored it as a failure — that was wrong.
+- **Timeouts must be enforced twice.** A stalled live call blew the 2700s case cap by ~35
+  minutes because the kill left a pipe open. The runner now kills the process tree and
+  bounds its follow-up wait; the coder additionally has `ACUTE_API_TIMEOUT_MS` (default
+  600000 ms) per call, and a call timeout advances the chain instead of retrying the hang.
+- **Test restore is unconditional.** Even when tampering is detected, the oracle runs
+  against baseline test bytes; `fixed = oracle_passed AND NOT test_tampering`.
+
+## 6. Metric definitions (fixed before any number exists)
+
+| Metric | Definition |
+|---|---|
+| **Fix rate** | `oracle_passed` / total, per tier |
+| **pass@1** | fixed with `attempts_used == 1` / total |
+| **pass@N** | fixed with `attempts_used <= N` / total, N ∈ {2,3} |
+| **Retry recovery rate** | fixed with `attempts_used > 1` / cases needing >1 attempt |
+| **False success rate** | `acute_reason == "tests-passed"` but `oracle_passed == false` / total |
+| **Test-tampering count** | cases with `test_tampering: true` (target: 0) |
+| **Rollback integrity** | `rollback_verified` on all non-fixed cases / non-fixed cases |
+| **Stop-gate histogram** | distribution of `acute_reason` |
+| **API calls per fix** | calls / attempted cases; free tier ⇒ calls + fresh-quota-days |
+| **Wall-clock per fix** | median over fixed cases |
+| **Model attribution** | fixes per model from `models_used` |
+
+## 7. Quota and pacing
+
+Measured: Hydrogen / 3.8 / 3.6 Flash ≈ 20 RPD each, 5 RPM; 3.5 Flash-Lite ≈ 500 RPD, 15 RPM;
+one Hydrogen call at `medium` took 3.5–5 min.
+
+- 12 Tier-1 cases × ≤3 attempts = 12–36 calls → ~1–2 days of Hydrogen quota.
+- 6–8 Tier-2 cases × ≤3 attempts = 6–24 calls → another ~1 day.
+- Headline runs are **pinned** (`ACUTE_MODEL=gemini-4-hydrogen`); the chain run is separate.
+- Runner pauses at 429 in pinned mode instead of failing the case (resume where it stopped).
+
+## 8. Aggregation and README
+
+`harness/aggregate.py` reads the newest complete `benchmark/results/<timestamp>/` and emits
+`summary.json` plus a markdown block:
+
+| Benchmark | Cases | Fix rate | pass@1 | Retry recovery | False succ. | Tampering | Median/fix | Calls/fix |
+|---|---|---|---|---|---|---|---|---|
+| Tier 1 synthetic (pinned Hydrogen) | 12 | TBD | TBD | TBD | TBD (0) | TBD (0) | TBD | TBD |
+| Tier 2 golden-PR replay (pinned Hydrogen) | 6–8 | TBD | TBD | TBD | TBD (0) | TBD (0) | TBD | TBD |
+| Tier 1 synthetic (free-tier chain) | 12 | TBD | TBD | TBD | TBD (0) | TBD (0) | TBD | TBD |
+
+Plus per-category breakdowns and a per-case appendix (reason → attempts → model → artifact
+path). No number ships without a committed artifact behind it.
+
+## 9. Milestones
+
+| Milestone | Content | Exit criterion |
+|---|---|---|
+| **B1 — runner MVP + 4 pilot cases** ✅ DONE 2026-12-01 | workspace lifecycle, seed/validate, oracle with test-restore + tampering guard, hashes, per-case timeout, artifact writer, infra classification; 4 Tier-1 cases (boundary, condition, defaults, algorithm) on 2 repos | `--validate` 4/4; live run 4/4 fixed one-shot, 0 tampering, 0 false successes, 0 rollback violations, median 45.5s/fix |
+| **B2 — full suite** | remaining 8 Tier-1 cases + 6–8 Tier-2 replays; `--resume`; aggregator v1 | all cases validate; aggregation reproduces pilot numbers |
+| **B3 — headline run** | pinned Hydrogen, 3 attempts, Tier 1 then Tier 2 | README rows with real numbers; zero safety violations |
+| **B4 — chain run** | preflight chain models; free-tier chain on Tier 1; optional 10-case repeat at another thinking level | chain row reported separately; retired models removed |
+
+## 10. Locked decisions
+
+1. Suite: **12 Tier-1 + 6–8 Tier-2** (18–20 total).
+2. Attempts per case: **3** (matches `--attempts` default; 5 only if B4 leaves quota).
+3. Headline: **pinned `gemini-4-hydrogen` primary; failover chain secondary; never mixed.**
+4. Artifacts: **raw per-case JSON committed** under `benchmark/results/`.
+5. Safety: test-restore before oracle + tampering flag; per-case hard timeout; model
+   preflight before B4.
+
+## 11. What SWE-bench is — and what this is not
+
+**SWE-bench** is a public dataset+harness from Princeton: real GitHub issues paired with the
+merged PRs that fixed them, across 12 large Python repos. For each task the agent gets the
+repo at the parent commit plus the issue text, and must emit a patch; grading applies the
+PR's hidden tests **inside Docker** (legacy Python versions, heavy deps). Full set ≈ 2,294
+tasks; Verified = 500; Lite = 300. There is no free hosted "submit your agent" service:
+inference is yours (API quota), grading is local Docker (~120 GB cache for the full set;
+slices need much less) or cloud via Modal / the SWE-bench team's `sb-cli`.
+
+**Phase B is not SWE-bench.** It is a custom 18–20-case scoreboard with a local pytest
+oracle. No Docker, no external leaderboard, no official score.
+
+**Phase D bridge (later, not promised):** Acute edits files in place, so an adapter can
+`git diff` the workspace after each run to produce SWE-bench `predictions.jsonl`.
+Evaluation of a 15–25-task Lite/Verified slice would go through `--modal true` (or
+`sb-cli`) for grading at near-zero local compute. The real blocker is Gemini free-tier
+quota for generating patches (15–25 tasks ≈ several days), not Docker. If this lands, the
+README may state "15–25 task SWE-bench Lite slice, custom agent patch generation, official
+harness grading" — with the slice size and date, never as a full-benchmark score.
+
+## 12. Non-goals
+
+- Full SWE-bench (300–500 tasks): quota + Docker cost unrelated to what Phase B proves.
+- Multi-language cases: patcher is Python-only until the `.ts` decision.
+- Comparing against other agents/frameworks: not needed to prove this system works.
+- Dollar cost: free tier is $0; calls and fresh-quota-days are the honest units.

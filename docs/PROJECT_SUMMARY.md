@@ -234,7 +234,7 @@ gemini-4-hydrogen → gemini-3.8-flash → gemini-3.6-flash → gemini-3.5-flash
   the root (no `tests/` dir, no config). Detection now covers root `test_*.py` /
   `*_test.py`, `tests/*_test.py`, and `conftest.py`.
 
-**Verified:** `verify_fallback.py` 9/9 with a stubbed client (no network): 429 advances with
+**Verified:** `verify_fallback.py` 10/10 with a stubbed client (no network): 429 advances with
 zero sleep, 503 retries then succeeds, exhausted retries advance, 400 aborts, thinking-drop,
 budget cap, sticky cursor, `model_used` correctness, `ACUTE_MODEL` pin. Live E2E: median bug
 fixed on attempt 1 by Hydrogen, artifact records it; the first call hit a real 503 and the
@@ -260,8 +260,8 @@ with the model recorded in every artifact.
 | Test suite execution (executor) | ✅ working | 4-case sandbox + live runs |
 | Repair loop (state machine) | ✅ working | 5-case sandbox; live E2Es one-shot so far |
 | Run artifacts (recorder) | ✅ working | `runs/*.json`, git-ignored, per-attempt `model_used` |
-| Model failover | ✅ working | `verify_fallback.py` 9/9 + live Hydrogen E2E |
-| Benchmark & metrics | ❌ Phase B (next) | this is where "world class" gets proven |
+| Model failover | ✅ working | `verify_fallback.py` 10/10 + live Hydrogen E2E |
+| Benchmark harness (B1) | ✅ Tier-1 pilot | `harness/runner.py`: independent oracle + tampering guard; 4/4 fixed one-shot, 0 violations |
 | Agentic tool loop (model calls read/grep/edit tools) | ❌ Phase C | the big upgrade after the scoreboard |
 | Delta re-indexing (only changed files) | ❌ Phase D | currently nuke-and-rebuild |
 | Deployment story (Docker/K8s/FastAPI) | ❌ Phase 5 | |
@@ -279,6 +279,7 @@ with the model recorded in every artifact.
 | `agent/core/prompts.py` | both Gemini message bodies: first-attempt and informed-retry templates + system prompt. |
 | `agent/tools/executor.py` | `TestRunner`: command detection (pytest/npm, incl. root-level test files), subprocess with 60s timer, honest 4-way verdict with output tail. |
 | `harness/recorder.py` | per-run JSON artifact writer (`runs/`, git-ignored), never raises. |
+| `harness/runner.py` | Phase B benchmark driver: case validation, throwaway workspaces, `acute index`/`fix` per case, independent pytest oracle on restored tests (tampering guard), infra-vs-capability classification, hard timeouts, committed result JSON. |
 | `agent/rag/scanner.py` | file discovery: asks git which files it tracks, filters to .py/.js/.ts |
 | `agent/rag/ingest.py` | chunking: tree-sitter AST → one clean dict per function/method/arrow-fn (+ imports header) |
 | `agent/rag/embedder.py` | vectorization: text → 384 floats (local bge-small); token sliding-window for giant functions; `embed_text` for bug reports |
@@ -288,10 +289,14 @@ with the model recorded in every artifact.
 | `agent/tools/patcher.py` | the surgeon + the safety gates: indent-prefix detection, dedent, ast-parse gate, re-indent, byte splice, whole-file parse gate, `--dry-run` rendering, snapshot/restore |
 
 **The empty seats (by design, filled in later phases):**
-`agent/core/planner.py`, `harness/runner.py` (benchmark driver) — plus
-`agent/core/coder.py` + `agent/rag/retriever.py`, which are EMPTY duplicates and eventual cleanup targets.
+`agent/core/planner.py` — plus `agent/core/coder.py` + `agent/rag/retriever.py`, which are
+EMPTY duplicates and eventual cleanup targets.
 
-**Everything else:** `verify_phase1.py` (my 6-case safety suite — imports only the patcher, no LLM), `verify_fallback.py` (9-case model-failover suite — stubbed client, no network), `test_patcher.py` (old scratch round-trip, superseded by the suite), `pyproject.toml` (deps incl. pytest as a dev dep), `agent/__init__.py`.
+**Benchmark assets:** `docs/PHASE_B_DESIGN.md` (the frozen design), `benchmark/cases/`
+(case repos + seed/expected-fix patches + symptom-only bug reports), `benchmark/results/`
+(committed per-run evidence: raw case JSON + summary).
+
+**Everything else:** `verify_phase1.py` (my 6-case safety suite — imports only the patcher, no LLM), `verify_fallback.py` (10-case model-failover suite — stubbed client, no network), `test_patcher.py` (old scratch round-trip, superseded by the suite), `pyproject.toml` (deps incl. pytest as a dev dep), `agent/__init__.py`.
 
 ### The two chains (this IS the system)
 
@@ -334,7 +339,7 @@ metrics table. Most student projects have no evaluation at all; this is the diff
 |---|---|---|
 | 1 ✅ | Close the loop | apply-loop, transactions, syntax/indent gates, dry-run, 6/6 verification — ALL DONE |
 | 2 ✅ | Repair loop | run the repo's tests; on failure revert + re-prompt Gemini with previous patch + verbatim error; `--attempts` cap; no-progress + stuck-echo stop-gates; per-run JSON artifacts — ALL DONE |
-| 3 → B | Benchmark (scoreboard) | seeded bug suite (30–50 test-anchored bugs), runner over `acute fix`, metrics from `runs/*.json`: pass rate, pass@attempts, cost per fix, per-model attribution, published README table |
+| 3 → B | Benchmark (scoreboard) | B1 DONE: runner with oracle/tampering guard/timeouts + 4/4 pilot cases. B2: 12 Tier-1 + 6–8 golden-PR replays; B3 pinned run → README table |
 | 4 → C | Agentic tool loop | model calls read/grep/apply-edit/run-tests tools turn-by-turn, bounded turns + cost caps; measured against B's baseline |
 | 5 → D | Retrieval quality | delta-sync (hash files, only re-embed changes), smarter chunking of giant functions, metadata filters, token-budgeted context — driven by C's failure patterns |
 | 6 | Production story | Dockerfile, FastAPI endpoint serving `fix`, Qdrant as a server container, deploy on a local K8s (kind) — because there's a cloud-native story to tell if the agent core is solid |
@@ -400,7 +405,9 @@ acute fix "..." --dry-run            # preview diff, writes nothing
 acute fix "..." --attempts 5         # widen retry budget (default 3, max 5)
 acute fix "..." --no-tests           # apply first patch, skip test run
 uv run python verify_phase1.py       # 6/6 safety guarantee suite
-uv run python verify_fallback.py     # 9/9 model-failover suite (no network)
+uv run python verify_fallback.py     # 10/10 model-failover suite (no network)
+uv run python -m harness.runner --validate          # check every benchmark case is valid
+uv run python -m harness.runner --tier 1 --model gemini-4-hydrogen --attempts 3
 ```
 
 - Requires `GEMINI_API_KEY` in `.env` (one key, every free-tier model).

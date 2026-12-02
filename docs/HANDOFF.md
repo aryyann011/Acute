@@ -4,11 +4,11 @@
 > It records: project identity, user protocol, environment, architecture, verified state,
 > roadmap position, deferred decisions, and repo state.
 >
-> **Last updated:** 2026-11-21 — model failover landed (UNCOMMITTED): Gemini 4 Hydrogen
-> primary + 3-model free-tier chain, quota-aware error policy, thinking level, per-attempt
-> `model_used` in artifacts, `verify_fallback.py` 9/9, live Hydrogen E2E green. Previous
-> milestone: Phase 2 complete on `phase1-safeguards` (8 commits, PR → main open).
-> Update this file at every milestone.
+> **Last updated:** 2026-12-01 — Phase B **B1 complete** (UNCOMMITTED): `harness/runner.py`
+> with independent oracle, test-tampering guard, infra-error classification and hard
+> timeouts; 4 pilot cases, 4/4 fixed one-shot; `verify_fallback.py` now 10/10. Previous:
+> model failover landed (Hydrogen + chain, `model_used` in artifacts). Phase 2 complete on
+> `phase1-safeguards`; PR #13 open. Update this file at every milestone.
 
 ---
 
@@ -120,9 +120,18 @@ harness/recorder.py         record_run: runs/<timestamp>.json per fix() run (git
                             failure tails; never raises
 verify_phase1.py            6-case guarantee suite (no LLM; surgical patch, indent gate,
                             broken/garbage rejection, transaction rollback, dry-run no-write).
-verify_fallback.py          9-case failover suite (stubbed client, no network): 429 advance,
+verify_fallback.py          10-case failover suite (stubbed client, no network): 429 advance,
                             503 retry/advance, 400 abort, thinking-drop, 6-call budget,
-                            sticky cursor, model_used, ACUTE_MODEL pin.
+                            sticky cursor, model_used, ACUTE_MODEL pin, timeout-advance.
+harness/runner.py           Phase B benchmark runner: case loading/validation, temp workspace +
+                            git init, seed/expected-fix patches, independent pytest oracle on
+                            RESTORED test files (tampering guard), infra-error vs capability
+                            classification, per-case hard timeout with process-tree kill,
+                            results JSON + summary. `python -m harness.runner`.
+benchmark/cases/            12 planned Tier-1 cases on 3-4 mini-repos (B1: 4 placed) +
+                            Tier-2 golden-PR replays (B2). Each: repo/, seed.patch,
+                            expected_fix.patch, bug.md (symptom only), meta.json.
+benchmark/results/          committed per-run artifacts: cases/<id>.json, summary.json, run.json.
 agent/core/planner.py       EMPTY placeholder (Phase C agentic planner)
 agent/rag/retriever.py      EMPTY placeholder (unused; decide fate in cleanup)
 agent/core/coder.py         EMPTY duplicate of tools/coder.py (decide fate in cleanup)
@@ -160,10 +169,11 @@ ALL of these were actually executed and verified — not assumed:
   Gemini 503 ("high demand") → motivated the coder backoff fix now in place. The live
   *retry branch* remains stub-proven only (both live fixes were one-shot).
 - **Model failover verified (2026-11-21, all executed):**
-  - `verify_fallback.py` 9/9 with a stubbed client: 429 advances with zero sleep, 503
+  - `verify_fallback.py` 10/10 with a stubbed client: 429 advances with zero sleep, 503
     retries once then succeeds, exhausted 503 retries advance, 400 aborts without hopping,
     thinking-config rejection retries without it, call budget caps at 6, sticky cursor
-    skips the dead model, `model_used` names the real server, `ACUTE_MODEL` pins one model.
+    skips the dead model, `model_used` names the real server, `ACUTE_MODEL` pins one model,
+    a call timeout advances the chain instead of repeating the hang.
   - Live E2E in a fresh temp git repo: median even-length bug, `gemini-4-hydrogen`,
     `tests-passed` on attempt 1, artifact shows `"model_used": "gemini-4-hydrogen"`.
     The first call returned a real 503; the same-model retry recovered it ~3.5 min later.
@@ -232,15 +242,25 @@ ALL of these were actually executed and verified — not assumed:
   quota-aware error policy (429/404/403 advance, 5xx retry once then advance, other 4xx
   abort), thinking level via ACUTE_THINKING, sticky cursor, TOTAL_CALL_BUDGET=6, and
   model_used exported per call; AttemptRecord + recorder artifacts carry model_used so
-  Phase B can attribute each fix to the model that served it. verify_fallback.py 9/9.
+  Phase B can attribute each fix to the model that served it. verify_fallback.py 10/10.
   Executor detection extended to root-level test files.
-- **Phase B (scoreboard): NOT STARTED — next.** Seed 30–50 test-anchored bugs into small
-  Python repos; runner script drives `acute fix` per bug; aggregate `runs/*.json` into
-  pass rate / pass@attempts / cost-per-fix; publish as a README table. This baseline
-  number is what every later phase (C, D) must beat. Practical constraint: strong-model
-  capacity is ~60 calls/day across the three 20-RPD models (~15–25 fix runs), so a 30–50
-  bug benchmark spans 2–3 days or runs on Flash-Lite with the model recorded. Pin
-  `ACUTE_MODEL=gemini-4-hydrogen` for comparable numbers.
+- **Phase B (scoreboard): B1 COMPLETE (uncommitted), B2 next.** Design in
+  `docs/PHASE_B_DESIGN.md`: 12 Tier-1 synthetic cases + 6-8 Tier-2 golden-PR replays, one
+  runner, independent oracle, pinned Hydrogen headline vs chain secondary. B1 delivered:
+  runner MVP with case validation, test-restore oracle + tampering flag, infra vs
+  capability classification, hard timeouts, artifacts; 4 Tier-1 pilot cases
+  (median/algorithm, inclusive-count/boundary, retry-503/condition, mutable-default/defaults).
+  **Pilot result: 4/4 fixed, all one-shot, 0 false successes, 0 tampering, 0 rollback
+  violations, median 45.5s/fix, 5 API calls.** Two pilot incidents fixed: (1) two transient
+  503s made a pinned run produce no patch → now classified `infra-error`, retried once,
+  excluded from the fix-rate denominator; (2) a stalled call blew a 2700s cap by ~35 min →
+  process-tree kill hardened + per-call API timeout via `ACUTE_API_TIMEOUT_MS` (default
+  600000 ms).
+- **Phase B2 next:** author the remaining 8 Tier-1 cases (errors/state + duplicates across
+  categories), import 6-8 Tier-2 replays into the same case format, aggregator v1.
+  B3 = pinned Hydrogen full run; B4 = chain run after `--preflight`. Practical constraint:
+  strong-model capacity is ~60 calls/day across the three 20-RPD models; the pilot used
+  5 calls for 4 cases.
 - **Phase C (agentic tool loop): NOT STARTED.** Model-called tools: read_file, grep,
   apply_edit (gated), run_tests; bounded turns + context budgeting + cost caps; RAG
   demoted to starting map; the existing gates/rollback become tool-level wrappers.
@@ -275,9 +295,10 @@ ALL of these were actually executed and verified — not assumed:
 - Pushed to origin/phase1-safeguards: 31e7148 (gates), c217b01 (dry-run), 2a15893
   (verify suite), 071b367 (docs), 9895302 (executor), df8d520 (repair loop), 520adb1
   (recorder), b045721 (API backoff). 8 commits ahead of main; PR #13 open (user merges).
-- UNCOMMITTED on top (2026-11-21): model failover — `agent/tools/coder.py` rewrite,
-  `AttemptRecord.model_used`, recorder field, executor root-test detection,
-  `verify_fallback.py`, docs. User has not asked for a commit yet.
+- UNCOMMITTED on top (2026-12-01): model failover (coder chain, `model_used`, executor
+  root-test detection, `verify_fallback.py` 10/10) + Phase B B1 (`harness/runner.py`,
+  `benchmark/cases/tier1_*`, `benchmark/results/b1_pilot`, `docs/PHASE_B_DESIGN.md`,
+  `ACUTE_API_TIMEOUT_MS`). User has not asked for a commit yet.
 - Untracked (intentional): `test_patcher.py`, `dummy_target.py`, `dummy_target.py.bak`.
 
 ## 10. Known pitfalls / gotchas
@@ -293,7 +314,12 @@ ALL of these were actually executed and verified — not assumed:
   when free RAM is tight (<1 GB). Workaround: set `OPENBLAS_NUM_THREADS=1`,
   `OMP_NUM_THREADS=1`, `MKL_NUM_THREADS=1` before running. Not a code bug.
 - **Hydrogen latency:** with thinking level medium, a patch call took 3.5–5 min on the
-  free tier; plan timeouts/time budgets around this (a 3-attempt run can take 15 min).
+  free tier; plan timeouts/time budgets around it (a 3-attempt run can take 15 min). One
+  call stalled >60 min during the B1 pilot: `ACUTE_API_TIMEOUT_MS` (default 600000 ms) now
+  bounds each call, and the runner has a hard per-case cap with process-tree kill.
+- **Benchmark scoring rule:** API outages are not capability failures. `no-artifact` runs
+  with 429/5xx markers are marked `infra-error`, retried once, and excluded from the fix
+  rate denominator. Never let a quota problem flatter or slander the agent.
 - **Free-tier data use:** inputs may be used by Google to improve products — fine for this
   project, but don't point the agent at private code without that in mind.
 - **Coder import cost:** google-genai client init requires GEMINI_API_KEY; missing key
@@ -304,8 +330,9 @@ ALL of these were actually executed and verified — not assumed:
 
 ## 11. How to continue (recommended openings, in order)
 
-1. Commit + push the model-failover change on `phase1-safeguards` (user must say go),
-   update PR #13, then Phase B.
-2. Phase B (scoreboard) next: seed-bug suite design → user approves design → build
-   runner + aggregation → first README table. Keep the user protocol in §2 strictly.
+1. Commit + push model failover + Phase B B1 on `phase1-safeguards` (user must say go),
+   update PR #13.
+2. Phase B2: remaining 8 Tier-1 cases + 6-8 Tier-2 golden-PR replays (same case format),
+   aggregator v1; then B3 pinned Hydrogen run, B4 chain run after `--preflight`.
+   Keep the user protocol in §2 strictly.
 3. Update §5/§6/§7/§9 of this file at every milestone; keep PROJECT_SUMMARY.md alongside.

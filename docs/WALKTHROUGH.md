@@ -518,9 +518,14 @@ agent/
 │                         TestResult verdict (ran/passed/timed_out/output-tail)
 harness/
 ├── recorder.py           record_run: runs/<timestamp>.json per fix() run (git-ignored)
-└── runner.py             (EMPTY placeholder — Phase B benchmark driver)
+└── runner.py             Phase B benchmark driver: case validation, throwaway workspaces,
+                          independent oracle (tests restored first), tampering flag,
+                          infra-vs-capability classification, hard case timeout, result JSON
+benchmark/
+├── cases/                case repos + seed.patch + expected_fix.patch + bug.md + meta.json
+└── results/              committed per-run evidence (case JSON + summary.json + run.json)
 verify_phase1.py          6-case guarantee suite (imports ONLY the patcher; no LLM)
-verify_fallback.py        9-case failover suite (stubbed client: 429/503/400/budget/cursor)
+verify_fallback.py        10-case failover suite (stubbed client: 429/503/400/budget/cursor/timeout)
 loop_test.py              (temp) 5-case repair-loop sandbox — see commit history for location
 test_patcher.py           legacy scratch round-trip (superseded by verify_phase1.py)
 ```
@@ -547,7 +552,8 @@ of truth.
 | **TestRunner executor (Phase 2)** | 4 sandbox cases: pass, fail (tail carries the real error text), no-test-signal → `ran=False`, 30s-hanging test killed at 2s (`timed_out`) |
 | **Repair loop (Phase 2)** | 5 sandbox cases (real patcher gates + real pytest): fail-then-fix (2 attempts), identical patch → `no-progress` untouched repo, 3 distinct failures → `attempts-exhausted` untouched repo, `--no-tests` → applied-untested, test-less repo → honest `no-tests` |
 | **Run recorder (Phase 2)** | `runs/<timestamp>.json` written by live runs, schema validated |
-| **Model failover (Phase A close-out)** | `verify_fallback.py` 9/9: 429 advances without sleep, 503 retries then advances, 400 aborts, thinking-config fallback, 6-call budget, sticky cursor, `ACUTE_MODEL` pin |
+| **Model failover (Phase A close-out)** | `verify_fallback.py` 10/10: 429 advances without sleep, 503 retries then advances, 400 aborts, thinking-config fallback, 6-call budget, sticky cursor, `ACUTE_MODEL` pin, call timeout advances |
+| **Benchmark harness B1 (Phase B)** | `harness/runner.py` + 4 pilot cases: 4/4 fixed one-shot, 0 false successes, 0 tampering, 0 rollback violations, median 45.5s/fix, 5 calls (pinned Hydrogen); infra errors retried once and excluded from the fix rate |
 | **Live Gemini E2E ×3** | temp git repos: JWT two-dots bug (attempt 1) + median even-length bug (attempt 1, 2.5 Flash) + median bug (attempt 1, `gemini-4-hydrogen`, artifact records `model_used`); all `tests-passed`. First Hydrogen run hit a real 503 and the same-model retry recovered it. The live *retry branch* is stub-proven only — Phase B exercises it statistically |
 
 ### Deferred (small)
@@ -561,7 +567,7 @@ of truth.
 ### Deferred (medium — next build targets, not junk to ignore)
 | # | Item | Why it matters |
 |---|---|---|
-| 1 | Scoreboard: seed-bug suite + runner + pass-rate table | Phase B — the instrument every later decision is judged by |
+| 1 | Scoreboard: remaining Tier-1 cases, Tier-2 PR replays, pass-rate table | Phase B — B1 harness done; B2 builds the suite, B3 publishes numbers |
 | 2 | Agentic tool loop (`read_file`/`grep`/`apply_edit` as model-called tools) | Phase C — the big upgrade |
 | 3 | Sliding-window chunk info loss (`embedder.py`) | retrieval quality (Phase D) |
 | 4 | Collection existence check + absolute `.agent_db` path | robustness when re-running |
@@ -569,7 +575,7 @@ of truth.
 
 ### Not started (0%)
 - Agentic tool-calling loop (Phase C)
-- Benchmark/scoreboard (Phase B)
+- Benchmark Tier-2 golden-PR replays + full pinned/chain runs (Phase B2-B4)
 - README / architecture diagram / CI
 
 ---
@@ -585,7 +591,10 @@ acute fix "your bug here" --dry-run   # same pipeline, prints diff, writes NOTHI
 acute fix "..." --attempts 5     # widen the retry budget (default 3, max 5)
 acute fix "..." --no-tests       # apply the first patch and stop (no test run)
 uv run python verify_phase1.py   # 6/6 guarantee suite (no LLM, seconds, temp folders)
-uv run python verify_fallback.py # 9/9 failover suite (stubbed client, no network)
+uv run python verify_fallback.py # 10/10 failover suite (stubbed client, no network)
+uv run python -m harness.runner --validate                      # case validity, no LLM
+uv run python -m harness.runner --tier 1 --model gemini-4-hydrogen --attempts 3
+uv run python -m harness.runner --preflight                     # chain models still alive?
 ```
 
 You need `GEMINI_API_KEY` in `.env` (already present, git-ignored). Optional env overrides:
