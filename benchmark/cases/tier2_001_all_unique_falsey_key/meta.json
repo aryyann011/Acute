@@ -1,0 +1,11 @@
+{
+  "tier": 2,
+  "category": "state",
+  "difficulty": "medium",
+  "target_file": "more_itertools/more.py",
+  "target_function": "",
+  "test_paths": [
+    "tests/test_more.py"
+  ],
+  "notes": "key function result is tested for truthiness instead of being compared to the sentinel"
+}

@@ -1,0 +1,15 @@
+{
+  "repo": "astanin/python-tabulate",
+  "pr": 386,
+  "pr_url": "https://github.com/astanin/python-tabulate/pull/386",
+  "title": "Fix asciidoc alignment",
+  "merge_commit": "d54e6eb0a0ef77fa2f393916ebae3089ae631798",
+  "parent_commit": "8ca340f59e079e3b513068c76be9654205350542",
+  "test_files": [
+    "test/test_output.py"
+  ],
+  "source_files": [
+    "tabulate/__init__.py"
+  ],
+  "test_command": "python -m pytest -q"
+}

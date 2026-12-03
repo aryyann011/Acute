@@ -1,0 +1,13 @@
+diff --git a/textutils.py b/textutils.py
+index aec7f17..7d7e9c4 100644
+--- a/textutils.py
++++ b/textutils.py
+@@ -16,7 +16,7 @@ def parse_tags(text, tags=None):
+ 
+ 
+ def is_admin(role):
+-    return role == "admin"
++    return role == "Admin"
+ 
+ 
+ def slugify(words):

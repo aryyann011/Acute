@@ -13,3 +13,14 @@ def parse_tags(text, tags=None):
         if part:
             tags.append(part)
     return tags
+
+
+def is_admin(role):
+    return role == "admin"
+
+
+def slugify(words):
+    slugs = []
+    for word in words:
+        slugs.append(word.strip().lower())
+    return "-".join(slugs)

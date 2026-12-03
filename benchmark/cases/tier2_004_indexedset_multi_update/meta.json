@@ -1,0 +1,11 @@
+{
+  "tier": 2,
+  "category": "algorithm",
+  "difficulty": "medium",
+  "target_file": "boltons/setutils.py",
+  "target_function": "",
+  "test_paths": [
+    "tests/test_setutils.py"
+  ],
+  "notes": "chain(others) is used instead of chain.from_iterable(others)"
+}

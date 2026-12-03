@@ -1,0 +1,8 @@
+{
+  "tier": 1,
+  "category": "algorithm",
+  "difficulty": "easy",
+  "target_file": "calc.py",
+  "target_function": "fibonacci",
+  "notes": "iteration count is one short, so results lag by one step"
+}

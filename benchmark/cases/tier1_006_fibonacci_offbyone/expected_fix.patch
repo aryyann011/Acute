@@ -1,0 +1,12 @@
+diff --git a/calc.py b/calc.py
+index 7057eec..44c72b2 100644
+--- a/calc.py
++++ b/calc.py
+@@ -22,6 +22,6 @@ def fibonacci(n):
+     if n < 0:
+         raise ValueError("n must be non-negative")
+     a, b = 0, 1
+-    for _ in range(n - 1):
++    for _ in range(n):
+         a, b = b, a + b
+     return a

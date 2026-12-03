@@ -1,0 +1,53 @@
+{
+  "repo": "pyparsing/pyparsing",
+  "pr": 696,
+  "pr_url": "https://github.com/pyparsing/pyparsing/pull/696",
+  "title": "Fix QuotedString octal, hex, and \\u escape translation",
+  "merge_commit": "cd15b715182d2f8eb31ea1d511c3f755209ef35f",
+  "parent_commit": "d979037e1851d3535884989f00dd45f9ad6f28fd",
+  "test_files": [
+    "tests/test_unit.py"
+  ],
+  "test_targets": [
+    "tests/test_unit.py::Test02_WithoutPackrat::testQuotedStringRawNumericEscapes"
+  ],
+  "source_files": [
+    "pyparsing/core.py"
+  ],
+  "pruned": [
+    "dest",
+    "docs/_static/pyparsingClassDiagram_1.5.2.jpg",
+    "docs/_static/pyparsingClassDiagram_3.0.9.jpg",
+    "examples/TAP_diagram.png",
+    "examples/adventure_game_parser_diagram.png",
+    "examples/antlr_grammar_diagram.png",
+    "examples/apicheck_diagram.png",
+    "examples/bf_diagram.png",
+    "examples/chemical_formulas.png",
+    "examples/complex_chemical_formulas_diagram.png",
+    "examples/decaf_parser_diagram.png",
+    "examples/delta_time_diagram.png",
+    "examples/directx_x_file_parser.png",
+    "examples/ebnf_diagram.png",
+    "examples/ebnf_number_parser_diagram.png",
+    "examples/ebnftest_diagram.png",
+    "examples/greet.png",
+    "examples/http_server_log_parser_diagram.png",
+    "examples/lox_parser_diagram.png",
+    "examples/lua_parser_diagram.png",
+    "examples/lucene_grammar_diagram.png",
+    "examples/mongodb_query_expression.png",
+    "examples/number_words_diagram.png",
+    "examples/one_to_99_diagram.png",
+    "examples/parse_python_value.png",
+    "examples/railroad_diagram_demo.png",
+    "examples/range_check.png",
+    "examples/roman_numerals_diagram.png",
+    "examples/rosettacode_diagram.png",
+    "examples/spy_grammar.png",
+    "examples/tag_metadata_diagram.png",
+    "examples/tiny/docs/tiny_parser_diagram.png",
+    "examples/tiny/tiny_parser_diagram.png"
+  ],
+  "test_command": "python -m pytest -q"
+}

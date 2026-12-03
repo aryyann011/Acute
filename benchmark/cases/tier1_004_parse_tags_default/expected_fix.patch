@@ -1,5 +1,5 @@
 diff --git a/textutils.py b/textutils.py
-index 06bdf6e..2fa8cd1 100644
+index edcc9bf..aec7f17 100644
 --- a/textutils.py
 +++ b/textutils.py
 @@ -5,7 +5,9 @@ def should_retry(status):

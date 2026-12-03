@@ -1,0 +1,15 @@
+{
+  "repo": "mahmoud/boltons",
+  "pr": 474,
+  "pr_url": "https://github.com/mahmoud/boltons/pull/474",
+  "title": "Fix IndexedSet.update with multiple iterables",
+  "merge_commit": "a180020c760b532e8889f161d97d05647adfee8c",
+  "parent_commit": "e00c10a809525027b8167fbb7ac233cfc25a01f5",
+  "test_files": [
+    "tests/test_setutils.py"
+  ],
+  "source_files": [
+    "boltons/setutils.py"
+  ],
+  "test_command": "python -m pytest -q"
+}

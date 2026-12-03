@@ -1,0 +1,13 @@
+diff --git a/inventory.py b/inventory.py
+index b1d50a1..6e7be03 100644
+--- a/inventory.py
++++ b/inventory.py
+@@ -18,7 +18,7 @@ def parse_quantity(text):
+ 
+ def withdraw(quantity, available):
+     if quantity > available:
+-        raise InsufficientStock(f"cannot withdraw {quantity}, only {available} left")
++        raise ValueError(f"cannot withdraw {quantity}, only {available} left")
+     return available - quantity
+ 
+ 

@@ -1,0 +1,15 @@
+{
+  "repo": "more-itertools/more-itertools",
+  "pr": 1223,
+  "pr_url": "https://github.com/more-itertools/more-itertools/pull/1223",
+  "title": "Raise a clear ValueError for negative n in chunked()",
+  "merge_commit": "9ddc55c57390707d97d96302eea1992919c8d930",
+  "parent_commit": "516f0a80fb7c2c8562dbb5e318fc2a3d44f4171f",
+  "test_files": [
+    "tests/test_more.py"
+  ],
+  "source_files": [
+    "more_itertools/more.py"
+  ],
+  "test_command": "python -m pytest -q"
+}

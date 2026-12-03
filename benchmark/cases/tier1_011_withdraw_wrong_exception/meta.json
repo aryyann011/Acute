@@ -1,0 +1,8 @@
+{
+  "tier": 1,
+  "category": "errors",
+  "difficulty": "easy",
+  "target_file": "inventory.py",
+  "target_function": "withdraw",
+  "notes": "over-withdrawal raises the wrong exception type"
+}

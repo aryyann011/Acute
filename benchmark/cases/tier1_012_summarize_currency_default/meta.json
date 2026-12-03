@@ -1,0 +1,8 @@
+{
+  "tier": 1,
+  "category": "defaults",
+  "difficulty": "easy",
+  "target_file": "inventory.py",
+  "target_function": "summarize",
+  "notes": "wrong default currency is used when the caller omits it"
+}

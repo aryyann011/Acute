@@ -1,0 +1,13 @@
+diff --git a/calc.py b/calc.py
+index 44c72b2..e775e0c 100644
+--- a/calc.py
++++ b/calc.py
+@@ -15,7 +15,7 @@ def count_between(values, lo, hi):
+ def last_n(values, n):
+     if n <= 0:
+         return []
+-    return values[-n:]
++    return values[-n - 1:]
+ 
+ 
+ def fibonacci(n):

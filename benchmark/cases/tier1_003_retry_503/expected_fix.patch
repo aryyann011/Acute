@@ -1,5 +1,5 @@
 diff --git a/textutils.py b/textutils.py
-index e7a6afc..2fa8cd1 100644
+index 4624674..aec7f17 100644
 --- a/textutils.py
 +++ b/textutils.py
 @@ -2,7 +2,7 @@ RETRYABLE = {429, 500, 503}
