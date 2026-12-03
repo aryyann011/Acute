@@ -518,11 +518,15 @@ agent/
 │                         TestResult verdict (ran/passed/timed_out/output-tail)
 harness/
 ├── recorder.py           record_run: runs/<timestamp>.json per fix() run (git-ignored)
-└── runner.py             Phase B benchmark driver: case validation, throwaway workspaces,
-                          independent oracle (tests restored first), tampering flag,
-                          infra-vs-capability classification, hard case timeout, result JSON
+├── runner.py             Phase B benchmark driver: case validation, throwaway workspaces,
+│                         independent oracle (tests restored first), tampering flag,
+│                         infra-vs-capability classification, hard case timeout, result JSON,
+│                         Tier-2 test scoping (test_paths / test_targets)
+├── make_tier1_cases.py   regenerates the 12 synthetic cases from in-file specs
+└── tier2_import.py       builds a golden-PR replay from a merged PR (parent tree + patches)
 benchmark/
-├── cases/                case repos + seed.patch + expected_fix.patch + bug.md + meta.json
+├── cases/                20 cases (12 Tier-1 + 8 Tier-2): repo/ + seed.patch +
+│                         expected_fix.patch + bug.md + meta.json (+ origin.json for Tier 2)
 └── results/              committed per-run evidence (case JSON + summary.json + run.json)
 verify_phase1.py          6-case guarantee suite (imports ONLY the patcher; no LLM)
 verify_fallback.py        10-case failover suite (stubbed client: 429/503/400/budget/cursor/timeout)
@@ -554,6 +558,7 @@ of truth.
 | **Run recorder (Phase 2)** | `runs/<timestamp>.json` written by live runs, schema validated |
 | **Model failover (Phase A close-out)** | `verify_fallback.py` 10/10: 429 advances without sleep, 503 retries then advances, 400 aborts, thinking-config fallback, 6-call budget, sticky cursor, `ACUTE_MODEL` pin, call timeout advances |
 | **Benchmark harness B1 (Phase B)** | `harness/runner.py` + 4 pilot cases: 4/4 fixed one-shot, 0 false successes, 0 tampering, 0 rollback violations, median 45.5s/fix, 5 calls (pinned Hydrogen); infra errors retried once and excluded from the fix rate |
+| **Benchmark suite B2 (Phase B)** | `--validate` 20/20: 12 Tier-1 (3 repos, 2 per category) + 8 Tier-2 golden-PR replays (more-itertools/boltons/pyparsing/tabulate); every seed red, every reference fix green; no bug report names the target |
 | **Live Gemini E2E ×3** | temp git repos: JWT two-dots bug (attempt 1) + median even-length bug (attempt 1, 2.5 Flash) + median bug (attempt 1, `gemini-4-hydrogen`, artifact records `model_used`); all `tests-passed`. First Hydrogen run hit a real 503 and the same-model retry recovered it. The live *retry branch* is stub-proven only — Phase B exercises it statistically |
 
 ### Deferred (small)
@@ -567,7 +572,7 @@ of truth.
 ### Deferred (medium — next build targets, not junk to ignore)
 | # | Item | Why it matters |
 |---|---|---|
-| 1 | Scoreboard: remaining Tier-1 cases, Tier-2 PR replays, pass-rate table | Phase B — B1 harness done; B2 builds the suite, B3 publishes numbers |
+| 1 | Scoreboard: publish pass-rate table | Phase B — B1/B2 done (runner + 20 valid cases); B3 runs them, B4 chain run |
 | 2 | Agentic tool loop (`read_file`/`grep`/`apply_edit` as model-called tools) | Phase C — the big upgrade |
 | 3 | Sliding-window chunk info loss (`embedder.py`) | retrieval quality (Phase D) |
 | 4 | Collection existence check + absolute `.agent_db` path | robustness when re-running |
@@ -575,7 +580,7 @@ of truth.
 
 ### Not started (0%)
 - Agentic tool-calling loop (Phase C)
-- Benchmark Tier-2 golden-PR replays + full pinned/chain runs (Phase B2-B4)
+- Full pinned/chain benchmark runs + README table (Phase B3-B4)
 - README / architecture diagram / CI
 
 ---
@@ -592,8 +597,9 @@ acute fix "..." --attempts 5     # widen the retry budget (default 3, max 5)
 acute fix "..." --no-tests       # apply the first patch and stop (no test run)
 uv run python verify_phase1.py   # 6/6 guarantee suite (no LLM, seconds, temp folders)
 uv run python verify_fallback.py # 10/10 failover suite (stubbed client, no network)
-uv run python -m harness.runner --validate                      # case validity, no LLM
+uv run python -m harness.runner --validate                      # 20/20, no LLM
 uv run python -m harness.runner --tier 1 --model gemini-4-hydrogen --attempts 3
+uv run python -m harness.runner --tier 2 --model gemini-4-hydrogen --attempts 3
 uv run python -m harness.runner --preflight                     # chain models still alive?
 ```
 

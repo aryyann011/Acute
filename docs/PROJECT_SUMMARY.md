@@ -261,7 +261,7 @@ with the model recorded in every artifact.
 | Repair loop (state machine) | ✅ working | 5-case sandbox; live E2Es one-shot so far |
 | Run artifacts (recorder) | ✅ working | `runs/*.json`, git-ignored, per-attempt `model_used` |
 | Model failover | ✅ working | `verify_fallback.py` 10/10 + live Hydrogen E2E |
-| Benchmark harness (B1) | ✅ Tier-1 pilot | `harness/runner.py`: independent oracle + tampering guard; 4/4 fixed one-shot, 0 violations |
+| Benchmark harness (B2) | ✅ 20/20 cases valid | 12 Tier-1 + 8 Tier-2 golden-PR replays; oracle scoped per case; 4/4 B1 pilot fixed one-shot, 0 violations |
 | Agentic tool loop (model calls read/grep/edit tools) | ❌ Phase C | the big upgrade after the scoreboard |
 | Delta re-indexing (only changed files) | ❌ Phase D | currently nuke-and-rebuild |
 | Deployment story (Docker/K8s/FastAPI) | ❌ Phase 5 | |
@@ -292,9 +292,10 @@ with the model recorded in every artifact.
 `agent/core/planner.py` — plus `agent/core/coder.py` + `agent/rag/retriever.py`, which are
 EMPTY duplicates and eventual cleanup targets.
 
-**Benchmark assets:** `docs/PHASE_B_DESIGN.md` (the frozen design), `benchmark/cases/`
-(case repos + seed/expected-fix patches + symptom-only bug reports), `benchmark/results/`
-(committed per-run evidence: raw case JSON + summary).
+**Benchmark assets:** `docs/PHASE_B_DESIGN.md` (design + roster), `benchmark/cases/`
+(20 cases: 12 synthetic + 8 golden-PR replays with seed/fix patches and symptom-only bug
+reports), `benchmark/results/` (committed per-run evidence), `harness/make_tier1_cases.py`
+and `harness/tier2_import.py` (reproducible case builders).
 
 **Everything else:** `verify_phase1.py` (my 6-case safety suite — imports only the patcher, no LLM), `verify_fallback.py` (10-case model-failover suite — stubbed client, no network), `test_patcher.py` (old scratch round-trip, superseded by the suite), `pyproject.toml` (deps incl. pytest as a dev dep), `agent/__init__.py`.
 
@@ -339,7 +340,7 @@ metrics table. Most student projects have no evaluation at all; this is the diff
 |---|---|---|
 | 1 ✅ | Close the loop | apply-loop, transactions, syntax/indent gates, dry-run, 6/6 verification — ALL DONE |
 | 2 ✅ | Repair loop | run the repo's tests; on failure revert + re-prompt Gemini with previous patch + verbatim error; `--attempts` cap; no-progress + stuck-echo stop-gates; per-run JSON artifacts — ALL DONE |
-| 3 → B | Benchmark (scoreboard) | B1 DONE: runner with oracle/tampering guard/timeouts + 4/4 pilot cases. B2: 12 Tier-1 + 6–8 golden-PR replays; B3 pinned run → README table |
+| 3 → B | Benchmark (scoreboard) | B1+B2 DONE: runner (oracle, tampering guard, infra split, timeouts) + 20/20 valid cases (12 Tier-1 + 8 golden-PR replays). B3: pinned run → README table |
 | 4 → C | Agentic tool loop | model calls read/grep/apply-edit/run-tests tools turn-by-turn, bounded turns + cost caps; measured against B's baseline |
 | 5 → D | Retrieval quality | delta-sync (hash files, only re-embed changes), smarter chunking of giant functions, metadata filters, token-budgeted context — driven by C's failure patterns |
 | 6 | Production story | Dockerfile, FastAPI endpoint serving `fix`, Qdrant as a server container, deploy on a local K8s (kind) — because there's a cloud-native story to tell if the agent core is solid |
@@ -408,6 +409,7 @@ uv run python verify_phase1.py       # 6/6 safety guarantee suite
 uv run python verify_fallback.py     # 10/10 model-failover suite (no network)
 uv run python -m harness.runner --validate          # check every benchmark case is valid
 uv run python -m harness.runner --tier 1 --model gemini-4-hydrogen --attempts 3
+uv run python -m harness.runner --tier 2 --model gemini-4-hydrogen --attempts 3
 ```
 
 - Requires `GEMINI_API_KEY` in `.env` (one key, every free-tier model).

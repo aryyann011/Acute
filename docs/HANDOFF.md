@@ -4,11 +4,11 @@
 > It records: project identity, user protocol, environment, architecture, verified state,
 > roadmap position, deferred decisions, and repo state.
 >
-> **Last updated:** 2026-12-01 — Phase B **B1 complete** (UNCOMMITTED): `harness/runner.py`
-> with independent oracle, test-tampering guard, infra-error classification and hard
-> timeouts; 4 pilot cases, 4/4 fixed one-shot; `verify_fallback.py` now 10/10. Previous:
-> model failover landed (Hydrogen + chain, `model_used` in artifacts). Phase 2 complete on
-> `phase1-safeguards`; PR #13 open. Update this file at every milestone.
+> **Last updated:** 2026-12-02 — Phase B **B2 complete** (UNCOMMITTED): **20/20 cases
+> valid** (12 Tier-1 + 8 Tier-2 golden-PR replays); runner scopes Tier-2 oracles to the PR's
+> test files or node IDs; generators in `harness/`. B1 committed + pushed (`9d06ba2`).
+> Previous: model failover + B1 pilot (4/4 one-shot); `verify_fallback.py` 10/10. Phase 2
+> complete on `phase1-safeguards`; PR #13 open. Update this file at every milestone.
 
 ---
 
@@ -125,17 +125,21 @@ verify_fallback.py          10-case failover suite (stubbed client, no network):
                             sticky cursor, model_used, ACUTE_MODEL pin, timeout-advance.
 harness/runner.py           Phase B benchmark runner: case loading/validation, temp workspace +
                             git init, seed/expected-fix patches, independent pytest oracle on
-                            RESTORED test files (tampering guard), infra-error vs capability
-                            classification, per-case hard timeout with process-tree kill,
-                            results JSON + summary. `python -m harness.runner`.
-benchmark/cases/            12 planned Tier-1 cases on 3-4 mini-repos (B1: 4 placed) +
-                            Tier-2 golden-PR replays (B2). Each: repo/, seed.patch,
-                            expected_fix.patch, bug.md (symptom only), meta.json.
+                            RESTORED test files (tampering guard), Tier-2 oracle scoped to
+                            test_paths/test_targets, infra-error vs capability classification,
+                            per-case hard timeout with process-tree kill, results JSON + summary.
+harness/make_tier1_cases.py Regenerates all 12 Tier-1 synthetic cases from in-file specs.
+harness/tier2_import.py     Builds a Tier-2 case from a merged PR (gh API + git): parent tree
+                            snapshot, test diff -> seed.patch, source diff -> expected_fix.patch,
+                            origin.json with repo/PR/SHAs. Requires gh auth + network.
+benchmark/cases/            20 cases: 12 Tier-1 (3 mini-repos, 2 per category) + 8 Tier-2
+                            golden-PR replays (more-itertools x3, boltons x3, pyparsing x1,
+                            tabulate x1). Each: repo/, seed.patch, expected_fix.patch,
+                            bug.md (symptom only), meta.json (Tier 2 also origin.json).
 benchmark/results/          committed per-run artifacts: cases/<id>.json, summary.json, run.json.
 agent/core/planner.py       EMPTY placeholder (Phase C agentic planner)
 agent/rag/retriever.py      EMPTY placeholder (unused; decide fate in cleanup)
 agent/core/coder.py         EMPTY duplicate of tools/coder.py (decide fate in cleanup)
-harness/runner.py           EMPTY placeholder (Phase B benchmark driver)
 test_patcher.py             scratch round-trip test for patcher (untracked)
 dummy_target.py / .bak      scratch fixture (untracked)
 ```
@@ -177,6 +181,13 @@ ALL of these were actually executed and verified — not assumed:
   - Live E2E in a fresh temp git repo: median even-length bug, `gemini-4-hydrogen`,
     `tests-passed` on attempt 1, artifact shows `"model_used": "gemini-4-hydrogen"`.
     The first call returned a real 503; the same-model retry recovered it ~3.5 min later.
+- **Phase B2 suite verified (2026-12-02, all executed):** `--validate` **20/20**.
+  Every Tier-1 case: clean green → seed red → reference fix green; no bug report names the
+  target file/function. Every Tier-2 case: seed (PR test diff) red → reference (PR source
+  diff) green, scoped to the PR's test file or node ID. Rejected: pyparsing PR #641 (its
+  regression test passed at base on Python 3.12, so it was not a real FAIL_TO_PASS).
+  Platform note: boltons' full suite has a Windows newline failure unrelated to the bug,
+  hence per-PR test scoping.
   - Executor gap found by that E2E and fixed: root-level `test_*.py` files (no `tests/`
     dir, no pytest config) were not detected → reported `no-tests`. Detection now covers
     root `test_*.py` / `*_test.py`, `tests/*_test.py`, and `conftest.py`. Re-run confirmed
@@ -244,23 +255,25 @@ ALL of these were actually executed and verified — not assumed:
   model_used exported per call; AttemptRecord + recorder artifacts carry model_used so
   Phase B can attribute each fix to the model that served it. verify_fallback.py 10/10.
   Executor detection extended to root-level test files.
-- **Phase B (scoreboard): B1 COMPLETE (uncommitted), B2 next.** Design in
-  `docs/PHASE_B_DESIGN.md`: 12 Tier-1 synthetic cases + 6-8 Tier-2 golden-PR replays, one
-  runner, independent oracle, pinned Hydrogen headline vs chain secondary. B1 delivered:
-  runner MVP with case validation, test-restore oracle + tampering flag, infra vs
-  capability classification, hard timeouts, artifacts; 4 Tier-1 pilot cases
-  (median/algorithm, inclusive-count/boundary, retry-503/condition, mutable-default/defaults).
-  **Pilot result: 4/4 fixed, all one-shot, 0 false successes, 0 tampering, 0 rollback
-  violations, median 45.5s/fix, 5 API calls.** Two pilot incidents fixed: (1) two transient
-  503s made a pinned run produce no patch → now classified `infra-error`, retried once,
+- **Phase B (scoreboard): B1 + B2 COMPLETE (B2 uncommitted); B3 next.** Design in
+  `docs/PHASE_B_DESIGN.md`: 12 Tier-1 synthetic + 8 Tier-2 golden-PR replays, one runner,
+  independent oracle, pinned Hydrogen headline vs chain secondary. B1 delivered the runner
+  MVP (validation, test-restore oracle + tampering flag, infra vs capability, hard timeouts,
+  artifacts) and a 4-case pilot: **4/4 fixed, all one-shot, 0 false successes, 0 tampering,
+  0 rollback violations, median 45.5s/fix, 5 API calls.** Two pilot incidents fixed:
+  (1) transient 503s in pinned mode produced no patch → now `infra-error`, retried once,
   excluded from the fix-rate denominator; (2) a stalled call blew a 2700s cap by ~35 min →
-  process-tree kill hardened + per-call API timeout via `ACUTE_API_TIMEOUT_MS` (default
-  600000 ms).
-- **Phase B2 next:** author the remaining 8 Tier-1 cases (errors/state + duplicates across
-  categories), import 6-8 Tier-2 replays into the same case format, aggregator v1.
-  B3 = pinned Hydrogen full run; B4 = chain run after `--preflight`. Practical constraint:
-  strong-model capacity is ~60 calls/day across the three 20-RPD models; the pilot used
-  5 calls for 4 cases.
+  process-tree kill hardened + `ACUTE_API_TIMEOUT_MS` (default 600000 ms) per call.
+- **B2 delivered:** 12 Tier-1 cases (3 mini-repos, exactly 2 per category: algorithm,
+  boundary, condition, state, defaults, errors) and 8 Tier-2 replays (more-itertools #1311/
+  #1270/#1223, boltons #474/#475/#450, pyparsing #696, tabulate #386), built by
+  `harness/make_tier1_cases.py` / `harness/tier2_import.py`. Runner adds per-case test
+  scoping: `test_paths` (PR test file) or `test_targets` (pytest node IDs). `--validate`
+  **20/20**. Rejected pyparsing #641 because its test did not fail at base on Python 3.12.
+- **B3 next:** pinned Hydrogen, 3 attempts, Tier 1 then Tier 2, committed artifacts and
+  README table. Then B4 chain run after `--preflight`. Practical constraint: strong-model
+  capacity is ~60 calls/day across the three 20-RPD models; 20 cases × ≤3 attempts spans
+  ~2-3 days. The pilot used 5 calls for 4 cases.
 - **Phase C (agentic tool loop): NOT STARTED.** Model-called tools: read_file, grep,
   apply_edit (gated), run_tests; bounded turns + context budgeting + cost caps; RAG
   demoted to starting map; the existing gates/rollback become tool-level wrappers.
@@ -294,11 +307,12 @@ ALL of these were actually executed and verified — not assumed:
 - Branch `phase1-safeguards` from synced main (e41e0b6, PRs #10/#11 already MERGED by user).
 - Pushed to origin/phase1-safeguards: 31e7148 (gates), c217b01 (dry-run), 2a15893
   (verify suite), 071b367 (docs), 9895302 (executor), df8d520 (repair loop), 520adb1
-  (recorder), b045721 (API backoff). 8 commits ahead of main; PR #13 open (user merges).
-- UNCOMMITTED on top (2026-12-01): model failover (coder chain, `model_used`, executor
-  root-test detection, `verify_fallback.py` 10/10) + Phase B B1 (`harness/runner.py`,
-  `benchmark/cases/tier1_*`, `benchmark/results/b1_pilot`, `docs/PHASE_B_DESIGN.md`,
-  `ACUTE_API_TIMEOUT_MS`). User has not asked for a commit yet.
+  (recorder), b045721 (API backoff), 74bf155 + edce29c (model failover + docs), 6f1b70e +
+  f4c3b1c + 9d06ba2 (B1 runner + pilot + docs). PR #13 open (user merges).
+- UNCOMMITTED on top (2026-12-02): Phase B B2 — 8 new Tier-1 cases + 8 Tier-2 cases,
+  `harness/make_tier1_cases.py`, `harness/tier2_import.py`, runner `test_paths/test_targets`,
+  regenerated Tier-1 repo/test files, doc updates. `--validate` 20/20. User has not asked
+  for this commit yet.
 - Untracked (intentional): `test_patcher.py`, `dummy_target.py`, `dummy_target.py.bak`.
 
 ## 10. Known pitfalls / gotchas
@@ -330,9 +344,8 @@ ALL of these were actually executed and verified — not assumed:
 
 ## 11. How to continue (recommended openings, in order)
 
-1. Commit + push model failover + Phase B B1 on `phase1-safeguards` (user must say go),
-   update PR #13.
-2. Phase B2: remaining 8 Tier-1 cases + 6-8 Tier-2 golden-PR replays (same case format),
-   aggregator v1; then B3 pinned Hydrogen run, B4 chain run after `--preflight`.
-   Keep the user protocol in §2 strictly.
+1. Commit + push Phase B B2 on `phase1-safeguards` (user must say go), update PR #13.
+2. Phase B3: pinned Hydrogen, 3 attempts, Tier 1 then Tier 2; commit raw artifacts; publish
+   the README table. Then B4 chain run after `--preflight`. Keep the user protocol in §2
+   strictly (explain before edits, wait for go, no paragraph-bombing).
 3. Update §5/§6/§7/§9 of this file at every milestone; keep PROJECT_SUMMARY.md alongside.
