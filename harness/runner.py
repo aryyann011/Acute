@@ -38,7 +38,7 @@ from loguru import logger
 ACUTE_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SUITE = ACUTE_ROOT / "benchmark" / "cases"
 DEFAULT_RESULTS = ACUTE_ROOT / "benchmark" / "results"
-SUITE_VERSION = "v1"
+SUITE_VERSION = "v2"
 
 INDEX_TIMEOUT_SECONDS = 900
 ORACLE_TIMEOUT_SECONDS = 180
@@ -60,6 +60,18 @@ class Case:
     @property
     def category(self) -> str:
         return self.meta.get("category", "unknown")
+
+    @property
+    def test_paths(self) -> list[str]:
+        return [str(p) for p in self.meta.get("test_paths", [])]
+
+    @property
+    def test_targets(self) -> list[str]:
+        return [str(p) for p in self.meta.get("test_targets", [])]
+
+    @property
+    def test_selection(self) -> list[str]:
+        return self.test_targets or self.test_paths
 
 
 def _run(cmd: list[str], cwd: Path, timeout: int | None = None, env: dict | None = None):
@@ -142,8 +154,8 @@ def test_snapshot(root: Path) -> dict[str, bytes]:
     return snapshot
 
 
-def run_tests(workspace: Path, timeout: int = ORACLE_TIMEOUT_SECONDS):
-    return _run([sys.executable, "-m", "pytest", "-q"], workspace, timeout=timeout)
+def run_tests(workspace: Path, paths: list[str] | None = None, timeout: int = ORACLE_TIMEOUT_SECONDS):
+    return _run([sys.executable, "-m", "pytest", "-q", *(paths or [])], workspace, timeout=timeout)
 
 
 def apply_patch(workspace: Path, patch_path: Path) -> None:
@@ -167,8 +179,6 @@ def init_git_repo(workspace: Path) -> None:
 
 
 def materialize(case: Case, workspace: Path) -> None:
-    if case.tier != 1:
-        raise NotImplementedError(f"{case.case_id}: Tier 2 replay is not implemented in B1")
     repo = case.path / "repo"
     if not repo.exists():
         raise RuntimeError(f"{case.case_id}: repo/ is missing")
@@ -189,17 +199,20 @@ def validate_case(case: Case) -> None:
         if target_function and f"{target_function}(" in bug_text:
             raise RuntimeError(f"bug.md names the target function '{target_function}'")
 
-        clean = run_tests(workspace)
-        if clean.returncode != 0:
-            raise RuntimeError("clean repo tests should pass before seeding")
+        if case.test_targets:
+            pass  # Tier-2 target nodes only exist after seed.patch adds them
+        else:
+            clean = run_tests(workspace, case.test_selection)
+            if clean.returncode != 0:
+                raise RuntimeError("clean repo tests should pass before seeding")
 
         apply_patch(workspace, case.path / "seed.patch")
-        seeded = run_tests(workspace)
+        seeded = run_tests(workspace, case.test_selection)
         if seeded.returncode == 0:
             raise RuntimeError("seed.patch must make the tests fail")
 
         apply_patch(workspace, case.path / "expected_fix.patch")
-        fixed = run_tests(workspace)
+        fixed = run_tests(workspace, case.test_selection)
         if fixed.returncode != 0:
             raise RuntimeError("expected_fix.patch must make the tests pass")
     finally:
@@ -267,7 +280,7 @@ def newest_run_artifact(workspace: Path) -> dict | None:
         return None
 
 
-def oracle(workspace: Path, pre_hashes: dict[str, str], tests: dict[str, bytes]) -> dict:
+def oracle(workspace: Path, pre_hashes: dict[str, str], tests: dict[str, bytes], test_selection: list[str] | None = None) -> dict:
     post_hashes = hash_tree(workspace)
     changed = sorted(
         rel for rel in set(pre_hashes) | set(post_hashes)
@@ -285,7 +298,7 @@ def oracle(workspace: Path, pre_hashes: dict[str, str], tests: dict[str, bytes])
     for rel in added_tests:
         (workspace / rel).unlink(missing_ok=True)
 
-    result = run_tests(workspace)
+    result = run_tests(workspace, test_selection)
     source_changed = any(
         rel in changed and rel not in tests and not is_test_file(rel) for rel in changed
     )
@@ -306,7 +319,7 @@ def run_case(case: Case, attempts: int, model_pin: str | None, case_timeout: int
         init_git_repo(workspace)
         apply_patch(workspace, case.path / "seed.patch")
 
-        seeded = run_tests(workspace)
+        seeded = run_tests(workspace, case.test_selection)
         if seeded.returncode == 0:
             raise RuntimeError("seed.patch did not make the tests fail")
 
@@ -337,7 +350,7 @@ def run_case(case: Case, attempts: int, model_pin: str | None, case_timeout: int
         )
 
         artifact = newest_run_artifact(workspace) or {}
-        verdict = oracle(workspace, pre_hashes, tests)
+        verdict = oracle(workspace, pre_hashes, tests, case.test_selection)
 
         attempts_used = artifact.get("attempts_used")
         records = artifact.get("attempts", [])
