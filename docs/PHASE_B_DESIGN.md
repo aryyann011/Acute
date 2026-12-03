@@ -69,8 +69,9 @@ from `--repo` + `--pr`):
 
 1. Resolve the PR's merge commit and take its first parent as the pinned base.
 2. `repo/` = the parent tree snapshot (committed; upstream LICENSE included). This trades
-   size for offline reproducibility. `origin.json` records repo, PR, URL, both SHAs, and the
-   source/test file split.
+   size for offline reproducibility. Documentation images and generated diagram HTML are
+   pruned (recorded in `origin.json.pruned`); source, tests, and their data fixtures stay.
+   `origin.json` records repo, PR, URL, both SHAs, and the source/test file split.
 3. `seed.patch` = the PR's **test changes only** (the regression test). Applied to the
    parent, the target tests must fail.
 4. `expected_fix.patch` = the PR's **source changes only**. Applied, the target tests pass.

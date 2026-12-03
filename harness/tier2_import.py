@@ -86,6 +86,7 @@ def main():
     ap.add_argument("--targets", nargs="*", default=[], help="pytest node ids; defaults to the changed test files")
     ap.add_argument("--prune", nargs="*", default=[], help="repo-relative paths to drop from the snapshot")
     ap.add_argument("--prune-images", action="store_true", help="drop documentation images from the snapshot")
+    ap.add_argument("--prune-globs", nargs="*", default=[], help="repo-relative glob patterns to drop from the snapshot")
     args = ap.parse_args()
 
     pr = gh_json(f"repos/{args.repo}/pulls/{args.pr}")
@@ -126,6 +127,13 @@ def main():
         for path in sorted(case_repo.rglob("*")):
             if path.is_file() and path.suffix.lower() in IMAGE_SUFFIXES:
                 pruned.append(path.relative_to(case_repo).as_posix())
+                path.unlink()
+    for pattern in args.prune_globs:
+        for path in sorted(case_repo.glob(pattern)):
+            if path.is_file():
+                rel = path.relative_to(case_repo).as_posix()
+                if rel not in pruned:
+                    pruned.append(rel)
                 path.unlink()
 
     seed = git(["diff", "--no-color", parent, merge, "--", *test_files], repo_dir)

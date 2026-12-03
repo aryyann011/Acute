@@ -131,7 +131,8 @@ harness/runner.py           Phase B benchmark runner: case loading/validation, t
 harness/make_tier1_cases.py Regenerates all 12 Tier-1 synthetic cases from in-file specs.
 harness/tier2_import.py     Builds a Tier-2 case from a merged PR (gh API + git): parent tree
                             snapshot, test diff -> seed.patch, source diff -> expected_fix.patch,
-                            origin.json with repo/PR/SHAs. Requires gh auth + network.
+                            origin.json with repo/PR/SHAs; --prune/--prune-images/--prune-globs
+                            drop non-code assets. Requires gh auth + network.
 benchmark/cases/            20 cases: 12 Tier-1 (3 mini-repos, 2 per category) + 8 Tier-2
                             golden-PR replays (more-itertools x3, boltons x3, pyparsing x1,
                             tabulate x1). Each: repo/, seed.patch, expected_fix.patch,
