@@ -1,3 +1,5 @@
+import json
+import os
 import sys
 import time
 from dataclasses import dataclass
@@ -27,12 +29,23 @@ class TestRunner:
 
     def __init__(self, repo_path: str):
         self.repo_path = Path(repo_path)
+        raw = os.getenv("ACUTE_TEST_SELECTION", "")
+        try:
+            self.test_selection = json.loads(raw) if raw else []
+        except json.JSONDecodeError:
+            logger.warning(f"Ignoring malformed ACUTE_TEST_SELECTION: {raw!r}")
+            self.test_selection = []
 
     def detect_test_command(self) -> list[str] | None:
         """
         Figures out how to run this repo's tests from its own footprint, in priority order.
         Returns None when nothing recognizable exists.
+
+        When ACUTE_TEST_SELECTION is set (benchmark reproduction tests), it wins:
+        the harness has already identified the failing regression tests.
         """
+        if self.test_selection:
+            return [sys.executable, "-m", "pytest", "-q", *self.test_selection]
         pyproject = self.repo_path / "pyproject.toml"
         pytest_ini = self.repo_path / "pytest.ini"
         setup_py = self.repo_path / "setup.cfg"

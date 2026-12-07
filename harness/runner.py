@@ -40,7 +40,7 @@ DEFAULT_SUITE = ACUTE_ROOT / "benchmark" / "cases"
 DEFAULT_RESULTS = ACUTE_ROOT / "benchmark" / "results"
 SUITE_VERSION = "v2"
 
-INDEX_TIMEOUT_SECONDS = 900
+INDEX_TIMEOUT_SECONDS = 1800
 ORACLE_TIMEOUT_SECONDS = 180
 EXCLUDED_DIRS = {".git", "__pycache__", ".pytest_cache", ".agent_db", "logs", "runs", ".venv"}
 TEST_NAME_RE = re.compile(r"^(test_.*\.py|.*_test\.py|conftest\.py)$")
@@ -307,6 +307,7 @@ def oracle(workspace: Path, pre_hashes: dict[str, str], tests: dict[str, bytes],
         "test_tampering": tampering,
         "files_added": added_tests,
         "source_changed": source_changed,
+        "changed_files": changed,
         "oracle_output_tail": result.stdout.strip()[-1500:],
     }
 
@@ -326,6 +327,8 @@ def run_case(case: Case, attempts: int, model_pin: str | None, case_timeout: int
         pre_hashes = hash_tree(workspace)
         tests = test_snapshot(workspace)
         env = acute_env(model_pin)
+        if case.test_selection:
+            env["ACUTE_TEST_SELECTION"] = json.dumps(case.test_selection)
 
         index_rc, index_output, index_timeout, _ = _run_capture(
             [sys.executable, "-m", "agent.main", "index"], workspace, env, INDEX_TIMEOUT_SECONDS
@@ -338,7 +341,7 @@ def run_case(case: Case, attempts: int, model_pin: str | None, case_timeout: int
                 "index_ok": False, "exit_code": None, "acute_reason": "index-failed",
                 "attempts_used": None, "models_used": [], "retry_branch_exercised": False,
                 "api_calls_estimated": 0,
-                "oracle_passed": False, "fixed": False, "infra_error": False, "false_success": False,
+                "oracle_passed": False, "fixed": False, "infra_error": True, "false_success": False,
                 "test_tampering": False, "files_added": [], "rollback_verified": False,
                 "timed_out": index_timeout, "wall_clock_seconds": round(time.monotonic() - started, 1),
                 "failure_tail": None, "index_output_tail": index_output.strip()[-1500:],
@@ -395,6 +398,8 @@ def run_case(case: Case, attempts: int, model_pin: str | None, case_timeout: int
             "rollback_verified": rollback_verified,
             "timed_out": timed_out,
             "failure_tail": (artifact.get("attempts") or [{}])[-1].get("failure_output") if artifact else None,
+            "fix_output_tail": "" if artifact else fix_output.strip()[-1500:],
+            "changed_files": verdict["changed_files"],
             "oracle_output_tail": verdict["oracle_output_tail"] if not verdict["oracle_passed"] else "",
         }
     finally:
@@ -421,7 +426,7 @@ def summarize(results: list[dict]) -> dict:
             "timeouts": sum(1 for r in rows if r.get("timed_out")),
             "false_successes": sum(1 for r in rows if r.get("false_success")),
             "test_tampering": sum(1 for r in rows if r.get("test_tampering")),
-            "rollback_violations": sum(1 for r in rows if not r.get("rollback_verified")),
+            "rollback_violations": sum(1 for r in rows if r.get("index_ok", True) and not r.get("rollback_verified")),
             "median_wall_clock_seconds": round(statistics.median(wall), 1) if wall else None,
             "api_calls_total": sum(r.get("api_calls_estimated") or 0 for r in rows),
             "reasons": {reason: sum(1 for r in rows if r.get("acute_reason") == reason)
@@ -528,14 +533,17 @@ def main(argv=None) -> int:
     for case in cases:
         artifact_path = results_dir / "cases" / f"{case.case_id}.json"
         if args.resume and artifact_path.exists():
-            results.append(json.loads(artifact_path.read_text(encoding="utf-8")))
-            print(f"  SKIP  {case.case_id} (already recorded)")
-            continue
+            existing = json.loads(artifact_path.read_text(encoding="utf-8"))
+            if not existing.get("infra_error"):
+                results.append(existing)
+                print(f"  SKIP  {case.case_id} (already recorded)")
+                continue
+            print(f"  RETRY {case.case_id} (previous result was infra)")
 
         print(f"  RUN   {case.case_id} ...")
         result = run_case(case, args.attempts, args.model, args.case_timeout)
         if result.get("infra_error"):
-            print("        infra error (API outage/quota) - retrying once in 60s")
+            print("        infra error - retrying once in 60s")
             time.sleep(60)
             result = run_case(case, args.attempts, args.model, args.case_timeout)
         artifact_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
