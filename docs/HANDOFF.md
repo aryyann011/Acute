@@ -256,7 +256,7 @@ ALL of these were actually executed and verified — not assumed:
   model_used exported per call; AttemptRecord + recorder artifacts carry model_used so
   Phase B can attribute each fix to the model that served it. verify_fallback.py 10/10.
   Executor detection extended to root-level test files.
-- **Phase B (scoreboard): B1 + B2 COMPLETE (B2 uncommitted); B3 next.** Design in
+- **Phase B (scoreboard): B1 + B2 COMPLETE and pushed; B3 IN PROGRESS.** Design in
   `docs/PHASE_B_DESIGN.md`: 12 Tier-1 synthetic + 8 Tier-2 golden-PR replays, one runner,
   independent oracle, pinned Hydrogen headline vs chain secondary. B1 delivered the runner
   MVP (validation, test-restore oracle + tampering flag, infra vs capability, hard timeouts,
@@ -271,10 +271,38 @@ ALL of these were actually executed and verified — not assumed:
   `harness/make_tier1_cases.py` / `harness/tier2_import.py`. Runner adds per-case test
   scoping: `test_paths` (PR test file) or `test_targets` (pytest node IDs). `--validate`
   **20/20**. Rejected pyparsing #641 because its test did not fail at base on Python 3.12.
-- **B3 next:** pinned Hydrogen, 3 attempts, Tier 1 then Tier 2, committed artifacts and
-  README table. Then B4 chain run after `--preflight`. Practical constraint: strong-model
-  capacity is ~60 calls/day across the three 20-RPD models; 20 cases × ≤3 attempts spans
-  ~2-3 days. The pilot used 5 calls for 4 cases.
+  Committed/pushed: `ea78cb0`, `0771212`, `9c7a77b`, `5bca955`. Tier-2 snapshots were pruned
+  of docs images/generated HTML (17.92 MB → 7.39 MB); pruned paths recorded in
+  `origin.json.pruned`.
+- **B3 Tier 1 DONE** (`benchmark/results/b3_tier1/`, pushed in `3056c3c`): pinned
+  `gemini-4-hydrogen`, 3 attempts, suite v2. **12/12 fixed, fix rate and pass@1 100%**,
+  median 49.9s/fix, 15 API calls (10 cases one call; 008/011/012 two calls after transient
+  infra), 0 false successes, 0 tampering, 0 rollback violations, 0 timeouts, all
+  `tests-passed`. `retry_branch_exercised=false` (only infra retries).
+- **B3 Tier 2 IN PROGRESS** (`benchmark/results/b3_tier2/`, uncommitted): the first run was
+  invalid because the agent's internal TestRunner ran the whole upstream suite; boltons'
+  Windows `test_reverse_iter_lines` noise caused false `stuck-on-same-error`. Fixed by
+  exporting `ACUTE_TEST_SELECTION` (the PR's reproduction tests) for Tier 2. A second full run
+  then fixed **001–004 one-shot (4/4 scored, 0 violations)**; **005–008 first hit Hydrogen
+  503s, then the 20-RPD daily cap** (`429 RESOURCE_EXHAUSTED`, retry ~16h), and are recorded
+  as `infra-error`. `--resume` now retries infra artifacts. Median 51.9s/fix on the scored
+  cases; 12 calls.
+- **Two dependency incidents:** (1) `tree-sitter 0.26.0` crashes with a native access
+  violation (`0xC0000005`) chunking more-itertools `more.py` → pinned
+  `tree-sitter>=0.25.2,<0.26`; Tier 1 ran before the pin (small repos, results unaffected).
+  (2) FastEmbed's default batch 256 tried a ~3.1 GB ONNX buffer → added
+  `ACUTE_EMBED_BATCH_SIZE` (8 in benchmark runs). Index cap 30 min; pyparsing builds 4,496
+  chunks.
+- **B3 next:** after the quota reset (~16h from the 429), `uv run python -m harness.runner
+  --tier 2 --model gemini-4-hydrogen --attempts 3 --run-id b3_tier2 --resume` (skips 001–004,
+  retries 005–008). Then commit the Tier-2 artifacts, publish the README rows, and run B4
+  chain after `--preflight`. Practical constraint: strong-model capacity is ~60 calls/day
+  across the three 20-RPD models; 20 cases × ≤3 attempts spans ~2-3 days. The Tier-1 run used
+  15 calls. A resume attempt on 2026-12-07 confirmed the cap with the API's retry-after.
+  Uncommitted at handoff: the tree-sitter pin (`pyproject.toml`/`uv.lock`), embedder batch
+  cap, Tier-2 scoping in `agent/tools/executor.py` + `harness/runner.py`, resume-infra fix,
+  and the `b3_tier2`/`b3_tier2_unscoped`/`b3_scoped_probe` result dirs. Hands-off fixtures
+  `dummy_target.py`, `dummy_target.py.bak`, `test_patcher.py` are untracked.
 - **Phase C (agentic tool loop): NOT STARTED.** Model-called tools: read_file, grep,
   apply_edit (gated), run_tests; bounded turns + context budgeting + cost caps; RAG
   demoted to starting map; the existing gates/rollback become tool-level wrappers.
@@ -309,11 +337,15 @@ ALL of these were actually executed and verified — not assumed:
 - Pushed to origin/phase1-safeguards: 31e7148 (gates), c217b01 (dry-run), 2a15893
   (verify suite), 071b367 (docs), 9895302 (executor), df8d520 (repair loop), 520adb1
   (recorder), b045721 (API backoff), 74bf155 + edce29c (model failover + docs), 6f1b70e +
-  f4c3b1c + 9d06ba2 (B1 runner + pilot + docs). PR #13 open (user merges).
-- UNCOMMITTED on top (2026-12-02): Phase B B2 — 8 new Tier-1 cases + 8 Tier-2 cases,
-  `harness/make_tier1_cases.py`, `harness/tier2_import.py`, runner `test_paths/test_targets`,
-  regenerated Tier-1 repo/test files, doc updates. `--validate` 20/20. User has not asked
-  for this commit yet.
+  f4c3b1c + 9d06ba2 (B1 runner + pilot + docs), ea78cb0 + 0771212 + 9c7a77b + 5bca955 (B2
+  suite + docs + snapshot pruning), 3056c3c (B3 Tier-1 artifacts). PR #13 open (user merges).
+- UNCOMMITTED on top (2026-12-07): `tree-sitter` pin (`pyproject.toml`/`uv.lock`), embedder
+  batch cap (`agent/rag/embedder.py`), Tier-2 reproduction-test scoping
+  (`agent/tools/executor.py`, `harness/runner.py`), resume-retries-infra fix, index cap
+  1800s, `changed_files`/`fix_output_tail` artifacts, doc updates, and result dirs
+  `benchmark/results/b3_tier2/` (4 fixed, 4 infra), `b3_tier2_unscoped/` (invalidated run,
+  kept as evidence), `b3_scoped_probe/` (004 apply-rejected probe). User has not asked for
+  this commit yet.
 - Untracked (intentional): `test_patcher.py`, `dummy_target.py`, `dummy_target.py.bak`.
 
 ## 10. Known pitfalls / gotchas
@@ -327,7 +359,11 @@ ALL of these were actually executed and verified — not assumed:
   There's a benign symlink warning on Windows.
 - **Low-RAM machines:** FastEmbed + OpenBLAS can fail with "Memory allocation still failed"
   when free RAM is tight (<1 GB). Workaround: set `OPENBLAS_NUM_THREADS=1`,
-  `OMP_NUM_THREADS=1`, `MKL_NUM_THREADS=1` before running. Not a code bug.
+  `OMP_NUM_THREADS=1`, `MKL_NUM_THREADS=1` before running. FastEmbed's default batch 256
+  also OOMs at ~3.1 GB on large files: `ACUTE_EMBED_BATCH_SIZE=8` in benchmark runs.
+  Not a code bug.
+- **tree-sitter pin:** 0.26.0 has a native access violation (`0xC0000005`) on some large
+  modules (`more.py`); use `>=0.25.2,<0.26`. Tier-1 B3 artifacts predate the pin.
 - **Hydrogen latency:** with thinking level medium, a patch call took 3.5–5 min on the
   free tier; plan timeouts/time budgets around it (a 3-attempt run can take 15 min). One
   call stalled >60 min during the B1 pilot: `ACUTE_API_TIMEOUT_MS` (default 600000 ms) now
@@ -345,8 +381,12 @@ ALL of these were actually executed and verified — not assumed:
 
 ## 11. How to continue (recommended openings, in order)
 
-1. Commit + push Phase B B2 on `phase1-safeguards` (user must say go), update PR #13.
-2. Phase B3: pinned Hydrogen, 3 attempts, Tier 1 then Tier 2; commit raw artifacts; publish
-   the README table. Then B4 chain run after `--preflight`. Keep the user protocol in §2
-   strictly (explain before edits, wait for go, no paragraph-bombing).
+1. Commit + push the uncommitted B3 harness fixes (tree-sitter pin, embed batch cap, Tier-2
+   scoping, resume-retries-infra, index cap) and doc updates on `phase1-safeguards` (user must
+   say go), update PR #13.
+2. After the Hydrogen quota resets (~16h from the 429), resume Tier 2: `--tier 2 --model
+   gemini-4-hydrogen --attempts 3 --run-id b3_tier2 --resume` runs 005–008 only. Then commit
+   the final artifacts and publish the README table. Then B4 chain run after `--preflight`.
+   Keep the user protocol in §2 strictly (explain before edits, wait for go,
+   no paragraph-bombing).
 3. Update §5/§6/§7/§9 of this file at every milestone; keep PROJECT_SUMMARY.md alongside.

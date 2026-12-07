@@ -262,6 +262,7 @@ with the model recorded in every artifact.
 | Run artifacts (recorder) | ✅ working | `runs/*.json`, git-ignored, per-attempt `model_used` |
 | Model failover | ✅ working | `verify_fallback.py` 10/10 + live Hydrogen E2E |
 | Benchmark harness (B2) | ✅ 20/20 cases valid | 12 Tier-1 + 8 Tier-2 golden-PR replays; oracle scoped per case; 4/4 B1 pilot fixed one-shot, 0 violations |
+| Live benchmark (B3) | 🔶 Tier 1 done; Tier 2 quota-paused (20 RPD) | Tier 1 **12/12, pass@1 100%, median 49.9s, 15 calls, 0 violations**; Tier 2 with reproduction-test scoping **4/4 scored fixed** (001–004), 005–008 `infra-error` (503 spike, then 429), pending `--resume` after reset |
 | Agentic tool loop (model calls read/grep/edit tools) | ❌ Phase C | the big upgrade after the scoreboard |
 | Delta re-indexing (only changed files) | ❌ Phase D | currently nuke-and-rebuild |
 | Deployment story (Docker/K8s/FastAPI) | ❌ Phase 5 | |
@@ -277,7 +278,7 @@ with the model recorded in every artifact.
 | `agent/main.py` | the CLI + front half of the flow. Commands: `index` and `fix` (`--dry-run` / `--attempts N` / `--no-tests`). Owns: embed bug → search → XML → first Gemini call → dry-run branch; the real run is delegated to `state.run_fix_loop`, exit code mapped from its verdict. |
 | `agent/core/state.py` | the repair loop: stop-gates (no-progress, stuck-echo), lazy snapshots, sequential apply, test verdict branching, `RunOutcome`/`AttemptRecord`. |
 | `agent/core/prompts.py` | both Gemini message bodies: first-attempt and informed-retry templates + system prompt. |
-| `agent/tools/executor.py` | `TestRunner`: command detection (pytest/npm, incl. root-level test files), subprocess with 60s timer, honest 4-way verdict with output tail. |
+| `agent/tools/executor.py` | `TestRunner`: command detection (pytest/npm, incl. root-level test files), `ACUTE_TEST_SELECTION` override for benchmark reproduction tests, subprocess with 60s timer, honest 4-way verdict with output tail. |
 | `harness/recorder.py` | per-run JSON artifact writer (`runs/`, git-ignored), never raises. |
 | `harness/runner.py` | Phase B benchmark driver: case validation, throwaway workspaces, `acute index`/`fix` per case, independent pytest oracle on restored tests (tampering guard), infra-vs-capability classification, hard timeouts, committed result JSON. |
 | `agent/rag/scanner.py` | file discovery: asks git which files it tracks, filters to .py/.js/.ts |

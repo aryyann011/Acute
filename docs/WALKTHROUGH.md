@@ -559,6 +559,7 @@ of truth.
 | **Model failover (Phase A close-out)** | `verify_fallback.py` 10/10: 429 advances without sleep, 503 retries then advances, 400 aborts, thinking-config fallback, 6-call budget, sticky cursor, `ACUTE_MODEL` pin, call timeout advances |
 | **Benchmark harness B1 (Phase B)** | `harness/runner.py` + 4 pilot cases: 4/4 fixed one-shot, 0 false successes, 0 tampering, 0 rollback violations, median 45.5s/fix, 5 calls (pinned Hydrogen); infra errors retried once and excluded from the fix rate |
 | **Benchmark suite B2 (Phase B)** | `--validate` 20/20: 12 Tier-1 (3 repos, 2 per category) + 8 Tier-2 golden-PR replays (more-itertools/boltons/pyparsing/tabulate); every seed red, every reference fix green; no bug report names the target |
+| **Benchmark run B3 (Phase B)** | Tier 1 (pinned Hydrogen, 3 attempts): **12/12 fixed, pass@1 100%, median 49.9s/fix, 15 calls, 0 violations**. Tier 2 with reproduction-test scoping (`ACUTE_TEST_SELECTION`): 001–004 fixed one-shot; 005–008 hit a 503 spike then the 20-RPD cap (`infra-error`), pending `--resume` after reset. |
 | **Live Gemini E2E ×3** | temp git repos: JWT two-dots bug (attempt 1) + median even-length bug (attempt 1, 2.5 Flash) + median bug (attempt 1, `gemini-4-hydrogen`, artifact records `model_used`); all `tests-passed`. First Hydrogen run hit a real 503 and the same-model retry recovered it. The live *retry branch* is stub-proven only — Phase B exercises it statistically |
 
 ### Deferred (small)
@@ -572,7 +573,7 @@ of truth.
 ### Deferred (medium — next build targets, not junk to ignore)
 | # | Item | Why it matters |
 |---|---|---|
-| 1 | Scoreboard: publish pass-rate table | Phase B — B1/B2 done (runner + 20 valid cases); B3 runs them, B4 chain run |
+| 1 | Scoreboard: publish pass-rate table | Phase B — Tier 1 done (12/12, pass@1 100%); Tier 2 4/4 scored, 005–008 pending quota `--resume`; then B4 chain run |
 | 2 | Agentic tool loop (`read_file`/`grep`/`apply_edit` as model-called tools) | Phase C — the big upgrade |
 | 3 | Sliding-window chunk info loss (`embedder.py`) | retrieval quality (Phase D) |
 | 4 | Collection existence check + absolute `.agent_db` path | robustness when re-running |

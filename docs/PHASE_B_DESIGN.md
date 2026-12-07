@@ -1,6 +1,9 @@
 # Phase B — The Scoreboard: design (v2)
 
-> Status: **B2 complete (2026-12-02): 20/20 cases valid (12 Tier-1 + 8 Tier-2). B3 next.**
+> Status: **B3 in progress (2026-12-07). Tier 1 complete: 12/12 fixed, pass@1 100%. Tier 2,
+> with reproduction-test scoping: 4/4 scored cases fixed; 005–008 were first hit by a Hydrogen
+> 503 spike, then the 20-RPD quota (`429 RESOURCE_EXHAUSTED`, reset ~16h), and are recorded
+> `infra-error` for `--resume`.**
 > Decisions locked in §10; B2 roster in §9.1. B1 result: 4/4 pilot cases fixed one-shot,
 > 0 false successes, 0 tampering, 0 rollback violations, median 45.5s/fix, 5 API calls.
 
@@ -185,6 +188,32 @@ Per-case artifact:
   (`test_targets`). Validation skips the pre-seed baseline for targeted cases because the
   node does not exist until `seed.patch` adds it.
 
+### 5.2 B3 incidents (2026-12-07)
+
+- **Unrelated platform failures must not reach the agent's feedback loop.** The oracle was
+  already scoped to the PR's tests, but the agent's own `TestRunner` still ran the whole
+  suite. On boltons, the Windows-only `test_reverse_iter_lines` failure made every patch look
+  broken and triggered the stuck-gate. Fix: for Tier-2 the runner exports
+  `ACUTE_TEST_SELECTION` (the PR's reproduction tests, the same selection the oracle uses);
+  `TestRunner` uses it when present. This is the CI-failure framing: the agent is told which
+  regression is failing, not where the fix is. Tier-1 is unchanged (no selection set).
+  After the fix, 004 (previously `stuck-on-same-error`) passed one-shot.
+- **`tree-sitter 0.26.0` crashed with a native access violation** (`0xC0000005`) while
+  chunking more-itertools `more.py`; `0.25.2` parses and chunks it correctly. Pinned
+  `tree-sitter>=0.25.2,<0.26`. Tier-1 ran before the pin; its model results are unaffected
+  (small repos indexed successfully). Recorded here because the toolchain differs by tier.
+- **ONNX/FastEmbed default batch 256 tried a ~3.1 GB attention buffer** and OOM'd on the
+  8 GB machine. Added `ACUTE_EMBED_BATCH_SIZE` (8 in benchmark runs) and passed it to
+  `embed()`.
+- **Indexing is the wall-clock bottleneck** (pyparsing builds 4,496 chunks). Index cap raised
+  to 30 min; `--resume` now retries infra-error artifacts instead of skipping them, so an
+  infra-error case is picked up on the next run.
+- **`apply-rejected` is one-shot by agent policy.** A model patch that fails the patcher's
+  gates ends the run without spending the remaining attempts. Recorded as a capability result
+  (004's scoped probe), not silently retried; changing it would change the agent under test.
+- **No-artifact captures output now** (`fix_output_tail`) instead of only a reason, so a
+  crashed `agent.main fix` is diagnosable.
+
 ## 6. Metric definitions (fixed before any number exists)
 
 | Metric | Definition |
@@ -219,9 +248,13 @@ one Hydrogen call at `medium` took 3.5–5 min.
 
 | Benchmark | Cases | Fix rate | pass@1 | Retry recovery | False succ. | Tampering | Median/fix | Calls/fix |
 |---|---|---|---|---|---|---|---|---|
-| Tier 1 synthetic (pinned Hydrogen) | 12 | TBD | TBD | TBD | TBD (0) | TBD (0) | TBD | TBD |
-| Tier 2 golden-PR replay (pinned Hydrogen) | 8 | TBD | TBD | TBD | TBD (0) | TBD (0) | TBD | TBD |
+| Tier 1 synthetic (pinned Hydrogen) ✅ | 12 | 100% | 100% | n/a | 0 | 0 | 49.9s | 1.25 |
+| Tier 2 golden-PR replay (pinned Hydrogen, scoped) — in progress | 4 scored / 8 attempted | 100% (scored) | 100% | n/a | 0 | 0 | 51.9s | 1.5 |
 | Tier 1 synthetic (free-tier chain) | 12 | TBD | TBD | TBD | TBD (0) | TBD (0) | TBD | TBD |
+
+Tier 2's remaining four cases (005–008) were quota-blocked (20 RPD), recorded as
+`infra-error`, and are excluded from the denominator; `--resume` retries them after reset.
+No Tier-2 number is final until all eight have a non-infra artifact.
 
 Plus per-category breakdowns and a per-case appendix (reason → attempts → model → artifact
 path). No number ships without a committed artifact behind it.
@@ -232,7 +265,7 @@ path). No number ships without a committed artifact behind it.
 |---|---|---|
 | **B1 — runner MVP + 4 pilot cases** ✅ DONE 2026-12-01 | workspace lifecycle, seed/validate, oracle with test-restore + tampering guard, hashes, per-case timeout, artifact writer, infra classification; 4 Tier-1 cases (boundary, condition, defaults, algorithm) on 2 repos | `--validate` 4/4; live run 4/4 fixed one-shot, 0 tampering, 0 false successes, 0 rollback violations, median 45.5s/fix |
 | **B2 — full suite** ✅ DONE 2026-12-02 | 8 new Tier-1 cases (12 total, 3 repos) + 8 Tier-2 golden-PR replays (4 upstream repos); automated generators/importers (`harness/make_tier1_cases.py`, `harness/tier2_import.py`); per-case test scoping (files or node IDs) | `--validate` **20/20**; no live benchmark run yet (that is B3) |
-| **B3 — headline run** | pinned Hydrogen, 3 attempts, Tier 1 then Tier 2 | README rows with real numbers; zero safety violations |
+| **B3 — headline run** 🔶 IN PROGRESS (2026-12-07) | pinned Hydrogen, 3 attempts, Tier 1 then Tier 2; Tier-2 reproduction-test scoping (`ACUTE_TEST_SELECTION`) | Tier 1: **12/12 fixed, pass@1 100%, median 49.9s, 15 calls, 0 violations**. Tier 2: 4/4 scored cases fixed (001–004); 005–008 quota-blocked (`infra-error`, 20 RPD), pending `--resume` after reset |
 | **B4 — chain run** | preflight chain models; free-tier chain on Tier 1; optional 10-case repeat at another thinking level | chain row reported separately; retired models removed |
 
 ### 9.1 B2 case roster
