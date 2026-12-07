@@ -1,8 +1,11 @@
 import copy
+import os
 from typing import List, Dict, Any
 from loguru import logger
 from fastembed import TextEmbedding
 from tokenizers import Tokenizer
+
+EMBED_BATCH_SIZE = int(os.getenv("ACUTE_EMBED_BATCH_SIZE", "8"))
 
 class VectorEmbedder:
     def __init__(self):
@@ -39,7 +42,7 @@ class VectorEmbedder:
 
         texts_to_embed = [c["content"] for c in processed_chunks]
 
-        embeddings = list(self.embedder.embed(texts_to_embed))
+        embeddings = list(self.embedder.embed(texts_to_embed, batch_size=EMBED_BATCH_SIZE))
 
         for i, chunk in enumerate(processed_chunks):
             chunk["vector"] = embeddings[i].tolist()
@@ -52,5 +55,5 @@ class VectorEmbedder:
         Embeds a single raw string (like a bug report) into a 384-dim vector list
         so it can be searched against Qdrant.
         """
-        embeddings = list(self.embedder.embed([text]))
+        embeddings = list(self.embedder.embed([text], batch_size=1))
         return embeddings[0].tolist()
