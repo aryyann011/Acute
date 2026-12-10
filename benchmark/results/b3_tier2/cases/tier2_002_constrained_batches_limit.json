@@ -1,0 +1,34 @@
+{
+  "case_id": "tier2_002_constrained_batches_limit",
+  "tier": 2,
+  "category": "errors",
+  "suite_version": "v2",
+  "acute_commit": "3056c3c",
+  "model_pin": "gemini-4-hydrogen",
+  "attempts_allowed": 3,
+  "index_ok": true,
+  "exit_code": 0,
+  "acute_reason": "tests-passed",
+  "attempts_used": 1,
+  "models_used": [
+    "gemini-4-hydrogen"
+  ],
+  "retry_branch_exercised": false,
+  "api_calls_estimated": 1,
+  "wall_clock_seconds": 48.6,
+  "oracle_passed": true,
+  "fixed": true,
+  "infra_error": false,
+  "false_success": false,
+  "test_tampering": false,
+  "files_added": [],
+  "rollback_verified": true,
+  "timed_out": false,
+  "failure_tail": "",
+  "fix_output_tail": "",
+  "changed_files": [
+    "more_itertools/more.py",
+    "more_itertools/more.py.bak"
+  ],
+  "oracle_output_tail": ""
+}

@@ -253,16 +253,16 @@ with the model recorded in every artifact.
 | Retrieval by bug report | ✅ working | via `query_points` |
 | Context assembly (validate + XML) | ✅ working | live-tested |
 | Gemini patch generation | ✅ working | Hydrogen primary + 3-model free-tier failover chain |
-| Patch application | ✅ transactional + syntax-gated | sandbox-verified + 6/6 suite |
+| Patch application | ✅ transactional + syntax-gated | sandbox-verified + 7/7 suite (`.bak` cleaned on rollback) |
 | Indentation / syntax gates (D3) | ✅ working | invalid code cannot reach disk |
 | `--dry-run` (D4) | ✅ working | preview = same path as write |
-| Verification suite (D5) | ✅ `verify_phase1.py` 6/6 | + real Gemini E2E green |
+| Verification suite (D5) | ✅ `verify_phase1.py` 7/7 | + real Gemini E2E green |
 | Test suite execution (executor) | ✅ working | 4-case sandbox + live runs |
 | Repair loop (state machine) | ✅ working | 5-case sandbox; live E2Es one-shot so far |
 | Run artifacts (recorder) | ✅ working | `runs/*.json`, git-ignored, per-attempt `model_used` |
 | Model failover | ✅ working | `verify_fallback.py` 10/10 + live Hydrogen E2E |
 | Benchmark harness (B2) | ✅ 20/20 cases valid | 12 Tier-1 + 8 Tier-2 golden-PR replays; oracle scoped per case; 4/4 B1 pilot fixed one-shot, 0 violations |
-| Live benchmark (B3) | 🔶 Tier 1 done; Tier 2 quota-paused (20 RPD) | Tier 1 **12/12, pass@1 100%, median 49.9s, 15 calls, 0 violations**; Tier 2 with reproduction-test scoping **4/4 scored fixed** (001–004), 005–008 `infra-error` (503 spike, then 429), pending `--resume` after reset |
+| Live benchmark (B3) | ✅ Tier 1 + Tier 2 done | Tier 1 (`3056c3c`): **12/12 (100.0%), pass@1 100.0%, median 49.9s, 15 calls, 0 violations**. Tier 2 scoped (`001`–`004` on `3056c3c`, `005`–`008` on `bb7f6e2`): **7/8 (87.5%), pass@1 75.0%, retry recovery 100.0% (`008`), median 48.7s, 11 calls, 0 violations** (`007` `apply-rejected`) |
 | Agentic tool loop (model calls read/grep/edit tools) | ❌ Phase C | the big upgrade after the scoreboard |
 | Delta re-indexing (only changed files) | ❌ Phase D | currently nuke-and-rebuild |
 | Deployment story (Docker/K8s/FastAPI) | ❌ Phase 5 | |
@@ -298,7 +298,7 @@ EMPTY duplicates and eventual cleanup targets.
 reports), `benchmark/results/` (committed per-run evidence), `harness/make_tier1_cases.py`
 and `harness/tier2_import.py` (reproducible case builders).
 
-**Everything else:** `verify_phase1.py` (my 6-case safety suite — imports only the patcher, no LLM), `verify_fallback.py` (10-case model-failover suite — stubbed client, no network), `test_patcher.py` (old scratch round-trip, superseded by the suite), `pyproject.toml` (deps incl. pytest as a dev dep), `agent/__init__.py`.
+**Everything else:** `verify_phase1.py` (my 7-case safety suite — imports the patcher and repair-loop rollback, no LLM), `verify_fallback.py` (10-case model-failover suite — stubbed client, no network), `test_patcher.py` (old scratch round-trip, superseded by the suite), `pyproject.toml` (deps incl. pytest as a dev dep), `agent/__init__.py`.
 
 ### The two chains (this IS the system)
 
@@ -339,7 +339,7 @@ metrics table. Most student projects have no evaluation at all; this is the diff
 
 | Phase | What | Definition of done |
 |---|---|---|
-| 1 ✅ | Close the loop | apply-loop, transactions, syntax/indent gates, dry-run, 6/6 verification — ALL DONE |
+| 1 ✅ | Close the loop | apply-loop, transactions, syntax/indent gates, dry-run, 7/7 verification — ALL DONE |
 | 2 ✅ | Repair loop | run the repo's tests; on failure revert + re-prompt Gemini with previous patch + verbatim error; `--attempts` cap; no-progress + stuck-echo stop-gates; per-run JSON artifacts — ALL DONE |
 | 3 → B | Benchmark (scoreboard) | B1+B2 DONE: runner (oracle, tampering guard, infra split, timeouts) + 20/20 valid cases (12 Tier-1 + 8 golden-PR replays). B3: pinned run → README table |
 | 4 → C | Agentic tool loop | model calls read/grep/apply-edit/run-tests tools turn-by-turn, bounded turns + cost caps; measured against B's baseline |
@@ -406,7 +406,7 @@ acute fix "bug text here"            # retrieve → Gemini → repair loop (test
 acute fix "..." --dry-run            # preview diff, writes nothing
 acute fix "..." --attempts 5         # widen retry budget (default 3, max 5)
 acute fix "..." --no-tests           # apply first patch, skip test run
-uv run python verify_phase1.py       # 6/6 safety guarantee suite
+uv run python verify_phase1.py       # 7/7 safety guarantee suite
 uv run python verify_fallback.py     # 10/10 model-failover suite (no network)
 uv run python -m harness.runner --validate          # check every benchmark case is valid
 uv run python -m harness.runner --tier 1 --model gemini-4-hydrogen --attempts 3

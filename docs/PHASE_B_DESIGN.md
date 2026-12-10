@@ -1,9 +1,8 @@
 # Phase B — The Scoreboard: design (v2)
 
-> Status: **B3 in progress (2026-12-07). Tier 1 complete: 12/12 fixed, pass@1 100%. Tier 2,
-> with reproduction-test scoping: 4/4 scored cases fixed; 005–008 were first hit by a Hydrogen
-> 503 spike, then the 20-RPD quota (`429 RESOURCE_EXHAUSTED`, reset ~16h), and are recorded
-> `infra-error` for `--resume`.**
+> Status: **B3 complete (2026-12-10). Tier 1: 12/12 fixed (100.0%, pass@1 100.0%, 0 violations).
+> Tier 2 (reproduction-test scoped): 7/8 fixed (87.5%, pass@1 75.0%, retry recovery 100.0%
+> on `008`, 0 violations). B4 (free-tier chain run) next.**
 > Decisions locked in §10; B2 roster in §9.1. B1 result: 4/4 pilot cases fixed one-shot,
 > 0 false successes, 0 tampering, 0 rollback violations, median 45.5s/fix, 5 API calls.
 
@@ -213,6 +212,14 @@ Per-case artifact:
   (004's scoped probe), not silently retried; changing it would change the agent under test.
 - **No-artifact captures output now** (`fix_output_tail`) instead of only a reason, so a
   crashed `agent.main fix` is diagnosable.
+- **Strict oracle caught a real `.bak` rollback leak on `tier2_007` (`apply-rejected`).**
+  `snapshot_file` created `pyparsing/core.py.bak` inside the workspace and `restore_file`
+  copied it back without removing the `.bak`, causing `source_changed=True` and
+  `rollback_verified=False`. Fixed in `agent/tools/patcher.py` (`restore_file` unlinks the
+  `.bak` snapshot; `patch_file` defers `_backup_file` until after pre-write gates and
+  `dry_run`) and `agent/core/state.py` (`rollback()` clears restored snapshots); added
+  regression tests in `verify_phase1.py` (7/7) and re-ran `tier2_007` (`rollback_verified=True`,
+  `rollback_violations=0`).
 
 ## 6. Metric definitions (fixed before any number exists)
 
@@ -246,15 +253,17 @@ one Hydrogen call at `medium` took 3.5–5 min.
 `harness/aggregate.py` reads the newest complete `benchmark/results/<timestamp>/` and emits
 `summary.json` plus a markdown block:
 
-| Benchmark | Cases | Fix rate | pass@1 | Retry recovery | False succ. | Tampering | Median/fix | Calls/fix |
-|---|---|---|---|---|---|---|---|---|
-| Tier 1 synthetic (pinned Hydrogen) ✅ | 12 | 100% | 100% | n/a | 0 | 0 | 49.9s | 1.25 |
-| Tier 2 golden-PR replay (pinned Hydrogen, scoped) — in progress | 4 scored / 8 attempted | 100% (scored) | 100% | n/a | 0 | 0 | 51.9s | 1.5 |
-| Tier 1 synthetic (free-tier chain) | 12 | TBD | TBD | TBD | TBD (0) | TBD (0) | TBD | TBD |
+| Benchmark | Cases | Fix rate | pass@1 | Retry recovery | False succ. | Tampering | Rollback viol. | Median/fix | Calls/case (total) |
+|---|---|---|---|---|---|---|---|---|---|
+| Tier 1 synthetic (pinned Hydrogen) ✅ | 12 | 100.0% (12/12) | 100.0% (12/12) | n/a | 0 | 0 | 0 | 49.9s | 1.25 (15) |
+| Tier 2 golden-PR replay (pinned Hydrogen, scoped) ✅ | 8 | 87.5% (7/8) | 75.0% (6/8) | 100.0% (1/1) | 0 | 0 | 0 | 48.7s | 1.38 (11) |
+| Tier 1 synthetic (free-tier chain) | 12 | TBD | TBD | TBD | TBD (0) | TBD (0) | TBD (0) | TBD | TBD |
 
-Tier 2's remaining four cases (005–008) were quota-blocked (20 RPD), recorded as
-`infra-error`, and are excluded from the denominator; `--resume` retries them after reset.
-No Tier-2 number is final until all eight have a non-infra artifact.
+Provenance: Tier 1 (`benchmark/results/b3_tier1/`) ran on `3056c3c` (before the
+`tree-sitter<0.26` pin and embed batch cap). Tier 2 (`benchmark/results/b3_tier2/`) ran
+`001`–`004` on `3056c3c` (with scoping active) and `005`–`008` on `bb7f6e2` (`007` re-run
+with the `.bak` rollback-cleanup fix). In Tier 2, `008` recovered on attempt 2 via
+test-failure feedback (`attempts_used=2`) and `007` ended `apply-rejected`.
 
 Plus per-category breakdowns and a per-case appendix (reason → attempts → model → artifact
 path). No number ships without a committed artifact behind it.
@@ -265,7 +274,7 @@ path). No number ships without a committed artifact behind it.
 |---|---|---|
 | **B1 — runner MVP + 4 pilot cases** ✅ DONE 2026-12-01 | workspace lifecycle, seed/validate, oracle with test-restore + tampering guard, hashes, per-case timeout, artifact writer, infra classification; 4 Tier-1 cases (boundary, condition, defaults, algorithm) on 2 repos | `--validate` 4/4; live run 4/4 fixed one-shot, 0 tampering, 0 false successes, 0 rollback violations, median 45.5s/fix |
 | **B2 — full suite** ✅ DONE 2026-12-02 | 8 new Tier-1 cases (12 total, 3 repos) + 8 Tier-2 golden-PR replays (4 upstream repos); automated generators/importers (`harness/make_tier1_cases.py`, `harness/tier2_import.py`); per-case test scoping (files or node IDs) | `--validate` **20/20**; no live benchmark run yet (that is B3) |
-| **B3 — headline run** 🔶 IN PROGRESS (2026-12-07) | pinned Hydrogen, 3 attempts, Tier 1 then Tier 2; Tier-2 reproduction-test scoping (`ACUTE_TEST_SELECTION`) | Tier 1: **12/12 fixed, pass@1 100%, median 49.9s, 15 calls, 0 violations**. Tier 2: 4/4 scored cases fixed (001–004); 005–008 quota-blocked (`infra-error`, 20 RPD), pending `--resume` after reset |
+| **B3 — headline run** ✅ DONE 2026-12-10 | pinned Hydrogen, 3 attempts, Tier 1 then Tier 2; Tier-2 reproduction-test scoping (`ACUTE_TEST_SELECTION`) | Tier 1: **12/12 fixed, pass@1 100%, median 49.9s, 15 calls, 0 violations**. Tier 2: **7/8 fixed (87.5%), pass@1 75.0%, retry recovery 100% (`008`), median 48.7s, 11 calls, 0 violations** (`007` `apply-rejected`) |
 | **B4 — chain run** | preflight chain models; free-tier chain on Tier 1; optional 10-case repeat at another thinking level | chain row reported separately; retired models removed |
 
 ### 9.1 B2 case roster

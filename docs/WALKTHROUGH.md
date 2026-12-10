@@ -552,14 +552,14 @@ of truth.
 | `ContextManager.assemble_xml_context` | produced valid `<codebase_context>` from live chunks |
 | **Syntax + indentation gates (D3)** | `verify_phase1.py` cases 2–4: echo lands at correct depth; broken/garbage rejected, disk untouched |
 | **`--dry-run` (D4)** | case 6: clean diff verdict, file byte-identical after |
-| **6/6 guarantee suite (D5)** | `uv run python verify_phase1.py` — all pass |
+| **7/7 guarantee suite (D5 + rollback cleanup)** | `uv run python verify_phase1.py` — all pass |
 | **TestRunner executor (Phase 2)** | 4 sandbox cases: pass, fail (tail carries the real error text), no-test-signal → `ran=False`, 30s-hanging test killed at 2s (`timed_out`) |
 | **Repair loop (Phase 2)** | 5 sandbox cases (real patcher gates + real pytest): fail-then-fix (2 attempts), identical patch → `no-progress` untouched repo, 3 distinct failures → `attempts-exhausted` untouched repo, `--no-tests` → applied-untested, test-less repo → honest `no-tests` |
 | **Run recorder (Phase 2)** | `runs/<timestamp>.json` written by live runs, schema validated |
 | **Model failover (Phase A close-out)** | `verify_fallback.py` 10/10: 429 advances without sleep, 503 retries then advances, 400 aborts, thinking-config fallback, 6-call budget, sticky cursor, `ACUTE_MODEL` pin, call timeout advances |
 | **Benchmark harness B1 (Phase B)** | `harness/runner.py` + 4 pilot cases: 4/4 fixed one-shot, 0 false successes, 0 tampering, 0 rollback violations, median 45.5s/fix, 5 calls (pinned Hydrogen); infra errors retried once and excluded from the fix rate |
 | **Benchmark suite B2 (Phase B)** | `--validate` 20/20: 12 Tier-1 (3 repos, 2 per category) + 8 Tier-2 golden-PR replays (more-itertools/boltons/pyparsing/tabulate); every seed red, every reference fix green; no bug report names the target |
-| **Benchmark run B3 (Phase B)** | Tier 1 (pinned Hydrogen, 3 attempts): **12/12 fixed, pass@1 100%, median 49.9s/fix, 15 calls, 0 violations**. Tier 2 with reproduction-test scoping (`ACUTE_TEST_SELECTION`): 001–004 fixed one-shot; 005–008 hit a 503 spike then the 20-RPD cap (`infra-error`), pending `--resume` after reset. |
+| **Benchmark run B3 (Phase B)** | Tier 1 (`3056c3c`, pinned Hydrogen, 3 attempts): **12/12 fixed (100.0%), pass@1 100.0%, median 49.9s/fix, 15 calls, 0 violations**. Tier 2 scoped (`001`–`004` on `3056c3c`, `005`–`008` on `bb7f6e2`): **7/8 fixed (87.5%), pass@1 75.0%, retry recovery 100.0% (`008`), median 48.7s/fix, 11 calls, 0 violations** (`007` `apply-rejected`). |
 | **Live Gemini E2E ×3** | temp git repos: JWT two-dots bug (attempt 1) + median even-length bug (attempt 1, 2.5 Flash) + median bug (attempt 1, `gemini-4-hydrogen`, artifact records `model_used`); all `tests-passed`. First Hydrogen run hit a real 503 and the same-model retry recovered it. The live *retry branch* is stub-proven only — Phase B exercises it statistically |
 
 ### Deferred (small)
@@ -573,7 +573,7 @@ of truth.
 ### Deferred (medium — next build targets, not junk to ignore)
 | # | Item | Why it matters |
 |---|---|---|
-| 1 | Scoreboard: publish pass-rate table | Phase B — Tier 1 done (12/12, pass@1 100%); Tier 2 4/4 scored, 005–008 pending quota `--resume`; then B4 chain run |
+| 1 | Scoreboard: B4 chain run | B3 published in `README.md` (Tier 1: 12/12, Tier 2: 7/8); B4 runs free-tier failover chain after `--preflight` |
 | 2 | Agentic tool loop (`read_file`/`grep`/`apply_edit` as model-called tools) | Phase C — the big upgrade |
 | 3 | Sliding-window chunk info loss (`embedder.py`) | retrieval quality (Phase D) |
 | 4 | Collection existence check + absolute `.agent_db` path | robustness when re-running |
@@ -581,7 +581,7 @@ of truth.
 
 ### Not started (0%)
 - Agentic tool-calling loop (Phase C)
-- Full pinned/chain benchmark runs + README table (Phase B3-B4)
+- Free-tier failover chain benchmark run (Phase B4)
 - README / architecture diagram / CI
 
 ---
@@ -596,7 +596,7 @@ acute fix "your bug here"        # retrieve -> assemble -> Gemini -> repair loop
 acute fix "your bug here" --dry-run   # same pipeline, prints diff, writes NOTHING
 acute fix "..." --attempts 5     # widen the retry budget (default 3, max 5)
 acute fix "..." --no-tests       # apply the first patch and stop (no test run)
-uv run python verify_phase1.py   # 6/6 guarantee suite (no LLM, seconds, temp folders)
+uv run python verify_phase1.py   # 7/7 guarantee suite (no LLM, seconds, temp folders)
 uv run python verify_fallback.py # 10/10 failover suite (stubbed client, no network)
 uv run python -m harness.runner --validate                      # 20/20, no LLM
 uv run python -m harness.runner --tier 1 --model gemini-4-hydrogen --attempts 3

@@ -256,7 +256,7 @@ ALL of these were actually executed and verified — not assumed:
   model_used exported per call; AttemptRecord + recorder artifacts carry model_used so
   Phase B can attribute each fix to the model that served it. verify_fallback.py 10/10.
   Executor detection extended to root-level test files.
-- **Phase B (scoreboard): B1 + B2 COMPLETE and pushed; B3 IN PROGRESS.** Design in
+- **Phase B (scoreboard): B1 + B2 + B3 COMPLETE; B4 next.** Design in
   `docs/PHASE_B_DESIGN.md`: 12 Tier-1 synthetic + 8 Tier-2 golden-PR replays, one runner,
   independent oracle, pinned Hydrogen headline vs chain secondary. B1 delivered the runner
   MVP (validation, test-restore oracle + tampering flag, infra vs capability, hard timeouts,
@@ -279,30 +279,28 @@ ALL of these were actually executed and verified — not assumed:
   median 49.9s/fix, 15 API calls (10 cases one call; 008/011/012 two calls after transient
   infra), 0 false successes, 0 tampering, 0 rollback violations, 0 timeouts, all
   `tests-passed`. `retry_branch_exercised=false` (only infra retries).
-- **B3 Tier 2 IN PROGRESS** (`benchmark/results/b3_tier2/`, uncommitted): the first run was
+- **B3 Tier 2 DONE** (`benchmark/results/b3_tier2/`, committed): an initial unscoped run was
   invalid because the agent's internal TestRunner ran the whole upstream suite; boltons'
   Windows `test_reverse_iter_lines` noise caused false `stuck-on-same-error`. Fixed by
-  exporting `ACUTE_TEST_SELECTION` (the PR's reproduction tests) for Tier 2. A second full run
-  then fixed **001–004 one-shot (4/4 scored, 0 violations)**; **005–008 first hit Hydrogen
-  503s, then the 20-RPD daily cap** (`429 RESOURCE_EXHAUSTED`, retry ~16h), and are recorded
-  as `infra-error`. `--resume` now retries infra artifacts. Median 51.9s/fix on the scored
-  cases; 12 calls.
+  exporting `ACUTE_TEST_SELECTION` (the PR's reproduction tests) for Tier 2. With scoping,
+  `001`–`004` passed one-shot on `3056c3c` before `005`–`008` hit a 503 spike and the
+  20-RPD cap on 2026-12-07. Resumed on 2026-12-10 (`bb7f6e2`), yielding **7/8 fixed (87.5%),
+  pass@1 75.0% (6/8), retry recovery 100.0% (1/1 on `008`), median 48.7s/fix, 11 calls,
+  0 false successes, 0 tampering, 0 rollback violations, 0 timeouts** (`007` ended
+  `apply-rejected`). Note: `008` exercised the live test-failure feedback retry inside
+  `run_fix_loop` (`attempts_used=2`); the strict oracle also caught a `.bak` rollback leak
+  on `007`, which was fixed in `patcher.py`/`state.py` (`verify_phase1.py` 7/7) and
+  confirmed clean by re-running `007` (`rollback_verified=True`).
 - **Two dependency incidents:** (1) `tree-sitter 0.26.0` crashes with a native access
   violation (`0xC0000005`) chunking more-itertools `more.py` → pinned
   `tree-sitter>=0.25.2,<0.26`; Tier 1 ran before the pin (small repos, results unaffected).
   (2) FastEmbed's default batch 256 tried a ~3.1 GB ONNX buffer → added
   `ACUTE_EMBED_BATCH_SIZE` (8 in benchmark runs). Index cap 30 min; pyparsing builds 4,496
   chunks.
-- **B3 next:** after the quota reset (~16h from the 429), `uv run python -m harness.runner
-  --tier 2 --model gemini-4-hydrogen --attempts 3 --run-id b3_tier2 --resume` (skips 001–004,
-  retries 005–008). Then commit the Tier-2 artifacts, publish the README rows, and run B4
-  chain after `--preflight`. Practical constraint: strong-model capacity is ~60 calls/day
-  across the three 20-RPD models; 20 cases × ≤3 attempts spans ~2-3 days. The Tier-1 run used
-  15 calls. A resume attempt on 2026-12-07 confirmed the cap with the API's retry-after.
-  Uncommitted at handoff: the tree-sitter pin (`pyproject.toml`/`uv.lock`), embedder batch
-  cap, Tier-2 scoping in `agent/tools/executor.py` + `harness/runner.py`, resume-infra fix,
-  and the `b3_tier2`/`b3_tier2_unscoped`/`b3_scoped_probe` result dirs. Hands-off fixtures
-  `dummy_target.py`, `dummy_target.py.bak`, `test_patcher.py` are untracked.
+- **B4 next:** `uv run python -m harness.runner --preflight`, then run the free-tier
+  failover chain on Tier 1. Practical constraint: strong-model capacity is ~60 calls/day
+  across the three 20-RPD models; Tier 1 used 15 calls and Tier 2 used 11 calls (excluding
+  prior `infra-error` retries).
 - **Phase C (agentic tool loop): NOT STARTED.** Model-called tools: read_file, grep,
   apply_edit (gated), run_tests; bounded turns + context budgeting + cost caps; RAG
   demoted to starting map; the existing gates/rollback become tool-level wrappers.
@@ -334,19 +332,15 @@ ALL of these were actually executed and verified — not assumed:
 ## 9. Repo / git state
 
 - Branch `phase1-safeguards` from synced main (e41e0b6, PRs #10/#11 already MERGED by user).
-- Pushed to origin/phase1-safeguards: 31e7148 (gates), c217b01 (dry-run), 2a15893
-  (verify suite), 071b367 (docs), 9895302 (executor), df8d520 (repair loop), 520adb1
-  (recorder), b045721 (API backoff), 74bf155 + edce29c (model failover + docs), 6f1b70e +
-  f4c3b1c + 9d06ba2 (B1 runner + pilot + docs), ea78cb0 + 0771212 + 9c7a77b + 5bca955 (B2
-  suite + docs + snapshot pruning), 3056c3c (B3 Tier-1 artifacts). PR #13 open (user merges).
-- UNCOMMITTED on top (2026-12-07): `tree-sitter` pin (`pyproject.toml`/`uv.lock`), embedder
-  batch cap (`agent/rag/embedder.py`), Tier-2 reproduction-test scoping
-  (`agent/tools/executor.py`, `harness/runner.py`), resume-retries-infra fix, index cap
-  1800s, `changed_files`/`fix_output_tail` artifacts, doc updates, and result dirs
-  `benchmark/results/b3_tier2/` (4 fixed, 4 infra), `b3_tier2_unscoped/` (invalidated run,
-  kept as evidence), `b3_scoped_probe/` (004 apply-rejected probe). User has not asked for
-  this commit yet.
-- Untracked (intentional): `test_patcher.py`, `dummy_target.py`, `dummy_target.py.bak`.
+- Pushed to origin/phase1-safeguards: up through `bb7f6e2` (including B1/B2, `3056c3c` B3
+  Tier-1 artifacts, `ee911e1` tree-sitter pin & embed batch cap, `0a98524` Tier-2 scoping
+  & resume-infra fix, `bb7f6e2` incident docs). PR #13 open (user merges).
+- Committed in B3 close-out (2026-12-10): `.bak` rollback-cleanup fix in
+  `agent/tools/patcher.py` + `agent/core/state.py`, regression tests in `verify_phase1.py`
+  (7/7), `benchmark/results/b3_tier2/` (8/8 scored, `001`–`004` on `3056c3c`, `005`–`008` on
+  `bb7f6e2`), and B3 scoreboard updates in `README.md` and `docs/`.
+- Untracked (intentional / prior incident evidence): `test_patcher.py`, `dummy_target.py`,
+  `dummy_target.py.bak`, `b3_tier2_unscoped/`, `b3_tier2_probe/`, `b3_scoped_probe/`.
 
 ## 10. Known pitfalls / gotchas
 
