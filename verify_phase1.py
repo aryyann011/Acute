@@ -8,11 +8,14 @@ Proves the patch engine's safety guarantees WITHOUT calling Gemini:
   4. garbage code is rejected before write (file byte-identical)
   5. transaction rollback (a failing batch restores both files byte-identical)
   6. dry-run preview (clean verdict, zero disk writes)
+  7. rejected applies clean up .bak files (no rollback leak)
 """
 import tempfile
 import shutil
 import ast
 from pathlib import Path
+from types import SimpleNamespace
+from agent.core.state import run_fix_loop
 from agent.tools.patcher import CodePatcher
 
 PASSED = []
@@ -112,8 +115,10 @@ def case_transaction_rollback(p: CodePatcher, tmp: Path):
         assert p.restore_file(filepath, backup_path), "rollback must not crash"
     assert fa.read_bytes() == orig_a, "file A (modified) must return byte-identical"
     assert fb.read_bytes() == orig_b, "file B (untouched) must stay byte-identical"
+    assert not (tmp / "case5a.py.bak").exists(), "rollback must remove file A's .bak"
+    assert not (tmp / "case5b.py.bak").exists(), "rollback must remove file B's .bak"
     ast.parse(fa.read_bytes().decode())
-    PASSED.append("5. transaction rollback (byte-identical)")
+    PASSED.append("5. transaction rollback (byte-identical, no .bak)")
 
 
 def case_dry_run_touches_nothing(p: CodePatcher, tmp: Path):
@@ -126,6 +131,38 @@ def case_dry_run_touches_nothing(p: CodePatcher, tmp: Path):
     PASSED.append("6. dry-run writes nothing")
 
 
+def case_apply_rejected_leaves_no_bak(p: CodePatcher, tmp: Path):
+    sub = tmp / "case7"
+    sub.mkdir()
+    fa = fresh_file(sub, "case7a.py", "def alpha():\n    return 1\n")
+    fb = fresh_file(sub, "case7b.py", "def beta():\n    return 2\n")
+    orig_a, orig_b = fa.read_bytes(), fb.read_bytes()
+
+    # 1) Direct patch_file(..., create_backup=True) rejected before write must not create .bak
+    assert not p.patch_file(str(fa), "missing_fn", "def missing_fn():\n    return 0\n", create_backup=True)
+    assert list(sub.rglob("*.bak")) == [], "rejected patch_file must not leave .bak behind"
+
+    # 2) run_fix_loop single-edit apply-rejected must clean up its snapshot .bak
+    single_patch = SimpleNamespace(edits=[
+        SimpleNamespace(filepath=str(fa), target_function="alpha", fixed_code="def alpha(:\n    return 0\n"),
+    ])
+    outcome1 = run_fix_loop(single_patch, "bug", "<ctx/>", coder=None, patcher=p, tester=None, max_attempts=3)
+    assert outcome1.reason == "apply-rejected" and not outcome1.fixed
+    assert fa.read_bytes() == orig_a
+    assert list(sub.rglob("*.bak")) == [], f"single-edit apply-rejected leaked .bak: {list(sub.rglob('*.bak'))}"
+
+    # 3) run_fix_loop multi-edit batch where edit 1 applies and edit 2 is rejected must restore + remove all .bak
+    batch_patch = SimpleNamespace(edits=[
+        SimpleNamespace(filepath=str(fa), target_function="alpha", fixed_code="def alpha():\n    return 99\n"),
+        SimpleNamespace(filepath=str(fb), target_function="missing_fn", fixed_code="def missing_fn():\n    return 0\n"),
+    ])
+    outcome2 = run_fix_loop(batch_patch, "bug", "<ctx/>", coder=None, patcher=p, tester=None, max_attempts=3)
+    assert outcome2.reason == "apply-rejected" and not outcome2.fixed
+    assert fa.read_bytes() == orig_a and fb.read_bytes() == orig_b
+    assert list(sub.rglob("*.bak")) == [], f"batch apply-rejected leaked .bak: {list(sub.rglob('*.bak'))}"
+    PASSED.append("7. apply-rejected leaves no .bak files")
+
+
 def main():
     p = CodePatcher()
     tmp = Path(tempfile.mkdtemp())
@@ -136,6 +173,7 @@ def main():
         case_garbage_rejected(p, tmp)
         case_transaction_rollback(p, tmp)
         case_dry_run_touches_nothing(p, tmp)
+        case_apply_rejected_leaves_no_bak(p, tmp)
     finally:
         shutil.rmtree(tmp)
 
@@ -143,7 +181,7 @@ def main():
     for item in PASSED:
         print(f"  PASS  {item}")
     print("=" * 60)
-    print(f"  {len(PASSED)}/6 guarantees verified.\n")
+    print(f"  {len(PASSED)}/7 guarantees verified.\n")
 
 
 if __name__ == "__main__":

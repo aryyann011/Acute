@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from pathlib import Path
 from loguru import logger
 from agent.tools.patcher import CodePatcher
 from agent.tools.executor import TestRunner, TestResult
@@ -78,7 +79,8 @@ def run_fix_loop(
     previous_failure_output: str | None = None
 
     def snapshot_targets(patch) -> bool:
-        for filepath in dict.fromkeys(edit.filepath for edit in patch.edits):
+        for raw_path in dict.fromkeys(edit.filepath for edit in patch.edits):
+            filepath = Path(raw_path).as_posix()
             if filepath not in snapshots:
                 backup = patcher.snapshot_file(filepath)
                 if backup is None:
@@ -88,8 +90,9 @@ def run_fix_loop(
         return True
 
     def rollback():
-        for filepath, backup_path in snapshots.items():
-            patcher.restore_file(filepath, backup_path)
+        for filepath, backup_path in list(snapshots.items()):
+            if patcher.restore_file(filepath, backup_path):
+                del snapshots[filepath]
 
     for attempt in range(1, max_attempts + 1):
         if len(records) >= 2 and records[-1].first_error_line and records[-1].first_error_line == records[-2].first_error_line:
