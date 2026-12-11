@@ -180,6 +180,9 @@ def init_git_repo(workspace: Path) -> None:
 
 def materialize(case: Case, workspace: Path) -> None:
     repo = case.path / "repo"
+    if not repo.exists() and (case.path / "origin.json").exists():
+        from harness.tier2_import import hydrate_case_repo
+        hydrate_case_repo(case.path)
     if not repo.exists():
         raise RuntimeError(f"{case.case_id}: repo/ is missing")
     shutil.copytree(repo, workspace, dirs_exist_ok=True)

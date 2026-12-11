@@ -301,7 +301,8 @@ Tier 1: 3 vendored repos (`calc.py`, `textutils.py`, `inventory.py`), 2 bugs per
 4. Artifacts: **raw per-case JSON committed** under `benchmark/results/`.
 5. Safety: test-restore before oracle + tampering flag; per-case hard timeout; model
    preflight before B4.
-6. Tier-2 provenance: **parent tree committed** + `origin.json` SHAs; oracle scoped to the
+6. Tier-2 provenance: `origin.json` SHAs + patches committed while `benchmark/cases/tier2_*/repo/`
+   is gitignored and auto-hydrated on demand via `harness/tier2_import.py`; oracle scoped to the
    PR's test files, or to named node IDs when the file is platform-fragile or slow.
 
 ## 11. What SWE-bench is — and what this is not

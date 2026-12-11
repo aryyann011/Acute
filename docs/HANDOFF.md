@@ -271,9 +271,9 @@ ALL of these were actually executed and verified — not assumed:
   `harness/make_tier1_cases.py` / `harness/tier2_import.py`. Runner adds per-case test
   scoping: `test_paths` (PR test file) or `test_targets` (pytest node IDs). `--validate`
   **20/20**. Rejected pyparsing #641 because its test did not fail at base on Python 3.12.
-  Committed/pushed: `ea78cb0`, `0771212`, `9c7a77b`, `5bca955`. Tier-2 snapshots were pruned
-  of docs images/generated HTML (17.92 MB → 7.39 MB); pruned paths recorded in
-  `origin.json.pruned`.
+  Committed/pushed: `ea78cb0`, `0771212`, `9c7a77b`, `5bca955`. Tier-2 `repo/` trees were
+  later untracked and gitignored (2026-12-11) with auto-hydration from `origin.json`
+  (`parent_commit` + `pruned`) in `harness/tier2_import.py` / `harness/runner.py`.
 - **B3 Tier 1 DONE** (`benchmark/results/b3_tier1/`, pushed in `3056c3c`): pinned
   `gemini-4-hydrogen`, 3 attempts, suite v2. **12/12 fixed, fix rate and pass@1 100%**,
   median 49.9s/fix, 15 API calls (10 cases one call; 008/011/012 two calls after transient
