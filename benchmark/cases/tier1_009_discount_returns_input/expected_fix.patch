@@ -1,0 +1,13 @@
+diff --git a/inventory.py b/inventory.py
+index 319ab24..b1d50a1 100644
+--- a/inventory.py
++++ b/inventory.py
+@@ -6,7 +6,7 @@ def apply_discount(prices, percent):
+     discounted = []
+     for price in prices:
+         discounted.append(round(price * (1 - percent / 100), 2))
+-    return prices
++    return discounted
+ 
+ 
+ def parse_quantity(text):

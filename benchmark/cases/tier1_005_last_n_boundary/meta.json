@@ -1,0 +1,8 @@
+{
+  "tier": 1,
+  "category": "boundary",
+  "difficulty": "easy",
+  "target_file": "calc.py",
+  "target_function": "last_n",
+  "notes": "slice start is off by one when n is smaller than the list"
+}

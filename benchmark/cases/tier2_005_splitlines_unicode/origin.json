@@ -1,0 +1,15 @@
+{
+  "repo": "mahmoud/boltons",
+  "pr": 475,
+  "pr_url": "https://github.com/mahmoud/boltons/pull/475",
+  "title": "Fix Unicode line separators in iter_splitlines",
+  "merge_commit": "45a251181fba4c5a4ecc05e838da1c394e1ed0e4",
+  "parent_commit": "1cdc0e9d36f3eb32608f3b34885717697643e9b8",
+  "test_files": [
+    "tests/test_strutils.py"
+  ],
+  "source_files": [
+    "boltons/strutils.py"
+  ],
+  "test_command": "python -m pytest -q"
+}

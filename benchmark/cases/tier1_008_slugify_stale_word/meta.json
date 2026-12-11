@@ -1,0 +1,8 @@
+{
+  "tier": 1,
+  "category": "state",
+  "difficulty": "easy",
+  "target_file": "textutils.py",
+  "target_function": "slugify",
+  "notes": "loop appends the previous word, so output is shifted and first slot is empty"
+}

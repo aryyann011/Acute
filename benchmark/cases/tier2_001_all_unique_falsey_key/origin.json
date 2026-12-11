@@ -1,0 +1,15 @@
+{
+  "repo": "more-itertools/more-itertools",
+  "pr": 1311,
+  "pr_url": "https://github.com/more-itertools/more-itertools/pull/1311",
+  "title": "fix: honour a falsey key in all_unique",
+  "merge_commit": "c0ede7fcd50340170bc7f428b7b658f6e767a34c",
+  "parent_commit": "0fcdde9cce8bfdc3ba5e84711a990a32b74564a4",
+  "test_files": [
+    "tests/test_more.py"
+  ],
+  "source_files": [
+    "more_itertools/more.py"
+  ],
+  "test_command": "python -m pytest -q"
+}

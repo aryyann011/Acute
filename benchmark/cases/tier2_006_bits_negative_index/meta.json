@@ -1,0 +1,11 @@
+{
+  "tier": 2,
+  "category": "boundary",
+  "difficulty": "medium",
+  "target_file": "boltons/mathutils.py",
+  "target_function": "",
+  "test_paths": [
+    "tests/test_mathutils.py"
+  ],
+  "notes": "negative index is not translated to a position from the end"
+}

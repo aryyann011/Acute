@@ -1,0 +1,13 @@
+diff --git a/calc.py b/calc.py
+index 44c72b2..dfbf167 100644
+--- a/calc.py
++++ b/calc.py
+@@ -9,7 +9,7 @@ def median(values):
+ 
+ 
+ def count_between(values, lo, hi):
+-    return sum(1 for v in values if lo <= v <= hi)
++    return sum(1 for v in values if lo < v < hi)
+ 
+ 
+ def last_n(values, n):

@@ -1,0 +1,11 @@
+{
+  "tier": 2,
+  "category": "algorithm",
+  "difficulty": "medium",
+  "target_file": "tabulate/__init__.py",
+  "target_function": "",
+  "test_paths": [
+    "test/test_output.py"
+  ],
+  "notes": "column specifier is formatted as width+align instead of align+width"
+}

@@ -1,0 +1,34 @@
+{
+  "case_id": "tier2_006_bits_negative_index",
+  "tier": 2,
+  "category": "boundary",
+  "suite_version": "v2",
+  "acute_commit": "bb7f6e2",
+  "model_pin": "gemini-4-hydrogen",
+  "attempts_allowed": 3,
+  "index_ok": true,
+  "exit_code": 0,
+  "acute_reason": "tests-passed",
+  "attempts_used": 1,
+  "models_used": [
+    "gemini-4-hydrogen"
+  ],
+  "retry_branch_exercised": false,
+  "api_calls_estimated": 1,
+  "wall_clock_seconds": 27.2,
+  "oracle_passed": true,
+  "fixed": true,
+  "infra_error": false,
+  "false_success": false,
+  "test_tampering": false,
+  "files_added": [],
+  "rollback_verified": true,
+  "timed_out": false,
+  "failure_tail": "",
+  "fix_output_tail": "",
+  "changed_files": [
+    "boltons/mathutils.py",
+    "boltons/mathutils.py.bak"
+  ],
+  "oracle_output_tail": ""
+}

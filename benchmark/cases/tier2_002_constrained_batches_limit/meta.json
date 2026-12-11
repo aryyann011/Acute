@@ -1,0 +1,11 @@
+{
+  "tier": 2,
+  "category": "errors",
+  "difficulty": "medium",
+  "target_file": "more_itertools/more.py",
+  "target_function": "",
+  "test_paths": [
+    "tests/test_more.py"
+  ],
+  "notes": "nonpositive max_count is not validated"
+}

@@ -1,0 +1,10 @@
+{
+  "run_id": "b3_tier1",
+  "started": "2026-12-04T03:28:25",
+  "suite_version": "v2",
+  "attempts": 3,
+  "model_pin": "gemini-4-hydrogen",
+  "tier": 1,
+  "status": "finished",
+  "finished": "2026-12-04T04:00:47"
+}

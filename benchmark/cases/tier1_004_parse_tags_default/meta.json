@@ -1,0 +1,8 @@
+{
+  "tier": 1,
+  "category": "defaults",
+  "difficulty": "easy",
+  "target_file": "textutils.py",
+  "target_function": "parse_tags",
+  "notes": "mutable default argument leaks tags across calls"
+}

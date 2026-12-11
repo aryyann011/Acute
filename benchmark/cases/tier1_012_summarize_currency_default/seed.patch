@@ -1,0 +1,12 @@
+diff --git a/inventory.py b/inventory.py
+index b1d50a1..c78bb4d 100644
+--- a/inventory.py
++++ b/inventory.py
+@@ -22,6 +22,6 @@ def withdraw(quantity, available):
+     return available - quantity
+ 
+ 
+-def summarize(items, currency="USD"):
++def summarize(items, currency="EUR"):
+     total = sum(item["price"] * item["qty"] for item in items)
+     return f"{total:.2f} {currency}"

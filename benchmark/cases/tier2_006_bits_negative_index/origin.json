@@ -1,0 +1,15 @@
+{
+  "repo": "mahmoud/boltons",
+  "pr": 450,
+  "pr_url": "https://github.com/mahmoud/boltons/pull/450",
+  "title": "Fix Bits.__getitem__ returning False for every negative index",
+  "merge_commit": "5eb6cc045560abf320712f262346ae95fb66d448",
+  "parent_commit": "19bd337cad0760945dfe0245434d8253156ee390",
+  "test_files": [
+    "tests/test_mathutils.py"
+  ],
+  "source_files": [
+    "boltons/mathutils.py"
+  ],
+  "test_command": "python -m pytest -q"
+}

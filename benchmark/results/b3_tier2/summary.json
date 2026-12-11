@@ -1,0 +1,24 @@
+{
+  "total": 8,
+  "tiers": {
+    "2": {
+      "cases": 8,
+      "scored_cases": 8,
+      "infra_errors": 0,
+      "fix_rate": 0.875,
+      "pass_at_1": 0.75,
+      "retry_cases": 1,
+      "retry_recovery_rate": 1.0,
+      "timeouts": 0,
+      "false_successes": 0,
+      "test_tampering": 0,
+      "rollback_violations": 0,
+      "median_wall_clock_seconds": 48.7,
+      "api_calls_total": 11,
+      "reasons": {
+        "apply-rejected": 1,
+        "tests-passed": 7
+      }
+    }
+  }
+}

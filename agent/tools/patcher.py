@@ -32,9 +32,10 @@ class CodePatcher:
         return self._backup_file(path)
 
     def restore_file(self, file_path: str, backup_path: Path) -> bool:
-        """Rollback: copies the snapshot back over the (possibly modified) original."""
+        """Rollback: copies the snapshot back over the original and removes the .bak snapshot."""
         try:
             shutil.copy2(backup_path, Path(file_path))
+            Path(backup_path).unlink(missing_ok=True)
             logger.info(f"Restored {file_path} from {backup_path}")
             return True
         except OSError as e:
@@ -96,7 +97,6 @@ class CodePatcher:
             logger.error(f"File not found: {path}")
             return False
 
-        backup_path = self._backup_file(path) if create_backup else None
         with open(path, "rb") as f:
             file_bytes = f.read()
 
@@ -173,6 +173,7 @@ class CodePatcher:
             logger.success(f"DRY-RUN ok: '{target_function}' in {path} would be patched cleanly.")
             return True
 
+        backup_path = self._backup_file(path) if create_backup else None
         with open(path, "wb") as f:
             f.write(candidate_bytes)
             

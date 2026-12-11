@@ -13,3 +13,8 @@ logs/
 .agent_db/
 pycache/
 .env
+# run artifacts
+runs/
+
+# Tier-2 upstream repo snapshots (hydrated from origin.json on demand)
+benchmark/cases/tier2_*/repo/

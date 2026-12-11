@@ -1,0 +1,11 @@
+{
+  "tier": 2,
+  "category": "boundary",
+  "difficulty": "medium",
+  "target_file": "boltons/strutils.py",
+  "target_function": "",
+  "test_paths": [
+    "tests/test_strutils.py"
+  ],
+  "notes": "regex uses \\x2028/\\x2029 (space + digits) instead of \\u2028/\\u2029"
+}

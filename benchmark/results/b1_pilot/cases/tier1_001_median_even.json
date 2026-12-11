@@ -1,0 +1,28 @@
+{
+  "case_id": "tier1_001_median_even",
+  "tier": 1,
+  "category": "algorithm",
+  "suite_version": "v1",
+  "acute_commit": "edce29c",
+  "model_pin": "gemini-4-hydrogen",
+  "attempts_allowed": 3,
+  "index_ok": true,
+  "exit_code": 0,
+  "acute_reason": "tests-passed",
+  "attempts_used": 1,
+  "models_used": [
+    "gemini-4-hydrogen"
+  ],
+  "retry_branch_exercised": false,
+  "api_calls_estimated": 1,
+  "wall_clock_seconds": 46.5,
+  "oracle_passed": true,
+  "fixed": true,
+  "false_success": false,
+  "test_tampering": false,
+  "files_added": [],
+  "rollback_verified": true,
+  "timed_out": false,
+  "failure_tail": "",
+  "oracle_output_tail": ""
+}

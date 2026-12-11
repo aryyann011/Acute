@@ -1,0 +1,13 @@
+diff --git a/inventory.py b/inventory.py
+index 4c8f1e4..b1d50a1 100644
+--- a/inventory.py
++++ b/inventory.py
+@@ -13,7 +13,7 @@ def parse_quantity(text):
+     try:
+         return int(text)
+     except ValueError:
+-        return 0
++        raise ValueError(f"invalid quantity: {text!r}") from None
+ 
+ 
+ def withdraw(quantity, available):

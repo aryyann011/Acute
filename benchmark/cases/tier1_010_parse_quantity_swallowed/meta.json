@@ -1,0 +1,8 @@
+{
+  "tier": 1,
+  "category": "errors",
+  "difficulty": "easy",
+  "target_file": "inventory.py",
+  "target_function": "parse_quantity",
+  "notes": "invalid input is silently converted to 0 instead of raising"
+}

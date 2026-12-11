@@ -1,0 +1,14 @@
+diff --git a/textutils.py b/textutils.py
+index 89de19d..aec7f17 100644
+--- a/textutils.py
++++ b/textutils.py
+@@ -21,8 +21,6 @@ def is_admin(role):
+ 
+ def slugify(words):
+     slugs = []
+-    previous = ""
+     for word in words:
+-        slugs.append(previous.strip().lower())
+-        previous = word
++        slugs.append(word.strip().lower())
+     return "-".join(slugs)

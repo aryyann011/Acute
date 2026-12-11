@@ -1,0 +1,14 @@
+{
+  "tier": 2,
+  "category": "algorithm",
+  "difficulty": "medium",
+  "target_file": "pyparsing/core.py",
+  "target_function": "",
+  "test_paths": [
+    "tests/test_unit.py"
+  ],
+  "test_targets": [
+    "tests/test_unit.py::Test02_WithoutPackrat::testQuotedStringRawNumericEscapes"
+  ],
+  "notes": "escape translation inside quoted strings is wrong"
+}
