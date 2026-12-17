@@ -1,8 +1,15 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
 [project]
 name = "acute"
 version = "0.1.0"
-description = "Add your description here"
+description = "Self-repairing Python coding agent with transactional AST-gated patching, test-verified retry loops, and rollback guarantees."
 readme = "README.md"
+authors = [{ name = "Aryan Mishra" }]
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "google-genai>=1.0.0",
@@ -20,8 +27,9 @@ dependencies = [
 acute = "agent.main:app"
 [tool.uv]
 package = true
-[tool.setuptools]
-packages = ["agent", "harness"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["agent"]
 
 [dependency-groups]
 dev = [
