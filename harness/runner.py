@@ -158,10 +158,30 @@ def run_tests(workspace: Path, paths: list[str] | None = None, timeout: int = OR
     return _run([sys.executable, "-m", "pytest", "-q", *(paths or [])], workspace, timeout=timeout)
 
 
+def _patch_for_workspace(workspace: Path, patch_path: Path) -> bytes:
+    # Patch files are checked out with the host's EOL convention (core.autocrlf),
+    # while hydrated Tier-2 trees are LF. Match the patch to the target file.
+    data = patch_path.read_bytes().replace(b"\r\n", b"\n")
+    for line in data.splitlines():
+        if line.startswith(b"diff --git "):
+            parts = line.split()
+            if len(parts) >= 4:
+                rel = parts[3].removeprefix(b"b/")
+                target = workspace / rel.decode("utf-8", "replace")
+                if target.exists() and b"\r\n" in target.read_bytes():
+                    data = data.replace(b"\n", b"\r\n")
+                break
+    return data
+
+
 def apply_patch(workspace: Path, patch_path: Path) -> None:
-    result = _run(["git", "-c", "core.autocrlf=false", "apply", "--whitespace=nowarn", str(patch_path)], workspace)
+    result = subprocess.run(
+        ["git", "-c", "core.autocrlf=false", "apply", "--whitespace=nowarn", "-"],
+        cwd=str(workspace), input=_patch_for_workspace(workspace, patch_path), capture_output=True,
+    )
     if result.returncode != 0:
-        raise RuntimeError(f"git apply failed for {patch_path.name}: {result.stderr.strip()}")
+        stderr = result.stderr.decode("utf-8", "replace").strip()
+        raise RuntimeError(f"git apply failed for {patch_path.name}: {stderr}")
 
 
 def init_git_repo(workspace: Path) -> None:
